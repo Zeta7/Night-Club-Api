@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- 2026-11-24 — Pago presencial (pago en el local): nuevo método de checkout
+  `PAGO_PRESENCIAL`, habilitado por club vía `acceptsVenuePayment` (toggle
+  análogo a `acceptsWalletPayments`, mismas rutas en
+  `clubs/:clubId/payments/mercado-pago/venue-payment-acceptance`). A
+  diferencia de Mercado Pago/billetera, el ticket/QR se emite al momento del
+  checkout (orden queda `PENDING`) para que haya algo que escanear en la
+  puerta; el canje sigue bloqueado hasta que el personal confirma el cobro
+  presencial escaneando el código (`validateCode` con `confirmUse: true`
+  ahora cobra Y canjea en una sola acción). Nuevo permiso de trabajador
+  `CONFIRM_VENUE_PAYMENT`, separado de `VALIDATE_TICKETS`, para que un club
+  pueda dar acceso de escaneo sin autoridad de cobro. Reutiliza el barrido de
+  vencimiento ya existente (`CommerceService.expirePendingOrders`, corre
+  cada 60s desde siempre) y le agrega revocar el ticket/QR emitido
+  anticipadamente cuando la reserva de pago presencial vence sin cobrarse.
+  Ventana configurable por `VENUE_PAYMENT_WINDOW_MINUTES` (default 120min).
+  Solo backend — la app móvil (toggle, checkout, escáner, ventas, permisos)
+  queda para una siguiente sesión tras regenerar el cliente OpenAPI. Sin
+  cambios en la lógica de liquidación de Mercado Pago (sigue en su propia
+  cuenta contable, nunca toca el saldo retirable de Beerry).
+
 - 2026-10-01 — Promociones: bloquea ambas transiciones en vencidas; valida eventos
   al asociar promociones y el rango efectivo de fechas. La edición permite quitar
   inicio y fin explícitamente. API #18, coordinación Mobile #18.

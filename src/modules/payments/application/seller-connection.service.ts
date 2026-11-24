@@ -84,6 +84,33 @@ export class SellerConnectionService {
     return { enabled };
   }
 
+  async venuePaymentAcceptance(clubId: string) {
+    const club = await this.prisma.club.findUnique({
+      where: { id: clubId },
+      select: { acceptsVenuePayment: true },
+    });
+    if (!club) throw notFound('CLUB_NOT_FOUND', 'No encontramos el negocio.');
+    return { enabled: club.acceptsVenuePayment };
+  }
+
+  async setVenuePaymentAcceptance(actor: AuthenticatedUser, clubId: string, enabled: boolean) {
+    await this.assertAdmin(actor, clubId);
+    await this.prisma.club.update({
+      where: { id: clubId },
+      data: { acceptsVenuePayment: enabled },
+    });
+    await this.audit.record({
+      actorUserId: actor.id,
+      actorRole: actor.role,
+      clubId,
+      action: 'SET_VENUE_PAYMENT_ACCEPTANCE',
+      resourceType: 'CLUB',
+      resourceId: clubId,
+      metadata: { enabled },
+    });
+    return { enabled };
+  }
+
   async start(actor: AuthenticatedUser, clubId: string) {
     await this.assertAdmin(actor, clubId);
     const nonce = randomBytes(32).toString('base64url');
@@ -266,7 +293,8 @@ export class SellerConnectionService {
           where: { id: connection.id },
           data: {
             status: SellerConnectionStatus.REAUTHORIZATION_REQUIRED,
-            lastError: error instanceof Error ? error.message.slice(0, 500) : 'OAUTH_REFRESH_FAILED',
+            lastError:
+              error instanceof Error ? error.message.slice(0, 500) : 'OAUTH_REFRESH_FAILED',
           },
         });
         throw conflict(

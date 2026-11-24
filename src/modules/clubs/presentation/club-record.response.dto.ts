@@ -53,4 +53,7 @@ export class ClubRecordDto {
 
   @ApiProperty({ type: 'boolean' })
   acceptsWalletPayments!: boolean;
+
+  @ApiProperty({ type: 'boolean' })
+  acceptsVenuePayment!: boolean;
 }

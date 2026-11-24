@@ -15,6 +15,6 @@ export class CheckoutDto {
   promotionalCreditCents?: number;
 
   @OptionalField()
-  @IsIn(['MERCADO_PAGO', 'BEERRY_WALLET'])
-  paymentMethod?: 'MERCADO_PAGO' | 'BEERRY_WALLET';
+  @IsIn(['MERCADO_PAGO', 'BEERRY_WALLET', 'PAGO_PRESENCIAL'])
+  paymentMethod?: 'MERCADO_PAGO' | 'BEERRY_WALLET' | 'PAGO_PRESENCIAL';
 }

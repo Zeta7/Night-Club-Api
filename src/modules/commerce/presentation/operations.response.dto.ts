@@ -153,6 +153,12 @@ export class CodeValidationDto {
 
   @ApiPropertyOptional({ type: 'string', format: 'date-time', nullable: true })
   validatedAt?: string | null;
+
+  @ApiPropertyOptional({ type: 'boolean' })
+  requiresVenuePayment?: boolean;
+
+  @ApiPropertyOptional({ type: 'integer' })
+  amountDueCents?: number;
 }
 
 export class CodeValidationResponseDto {

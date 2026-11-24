@@ -110,6 +110,7 @@ enum WorkerPermission {
   REQUEST_REFUNDS
   VIEW_OPERATIONS
   MANAGE_BUSINESS_CONFIG
+  CONFIRM_VENUE_PAYMENT
 }
 
 enum RefundRequestStatus {
@@ -319,6 +320,7 @@ enum OrderPaymentMethod {
   FLOW
   MERCADO_PAGO
   BEERRY_WALLET
+  PAGO_PRESENCIAL
   SIMULATED
 }
 
@@ -984,6 +986,7 @@ model Club {
   status                ClubStatus @default(PENDING_APPROVAL)
   marketplaceFeeBps     Int?
   acceptsWalletPayments Boolean    @default(false)
+  acceptsVenuePayment   Boolean    @default(false)
   createdAt             DateTime   @default(now())
   updatedAt             DateTime   @updatedAt
 

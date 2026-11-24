@@ -195,7 +195,13 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         : (input.paymentMethod ??
           (this.paymentGateway.provider === 'mercado_pago' ? 'MERCADO_PAGO' : 'SIMULATED'));
     const created = await this.prisma.$transaction(async (tx) => {
-      const reservationExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+      const venuePaymentWindowMinutes = Number(
+        this.config.get('VENUE_PAYMENT_WINDOW_MINUTES') ?? 120,
+      );
+      const reservationExpiresAt =
+        requestedPaymentMethod === 'PAGO_PRESENCIAL'
+          ? new Date(Date.now() + venuePaymentWindowMinutes * 60 * 1000)
+          : new Date(Date.now() + 15 * 60 * 1000);
       const cart = await tx.cart.findUnique({
         where: { userId: user.id },
         include: { items: { orderBy: { createdAt: 'asc' } } },
@@ -389,6 +395,17 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
             'Este negocio no acepta pagos con billetera Beerry.',
           );
       }
+      if (requestedPaymentMethod === 'PAGO_PRESENCIAL') {
+        const club = await tx.club.findUnique({
+          where: { id: firstItem.clubId },
+          select: { acceptsVenuePayment: true },
+        });
+        if (!club?.acceptsVenuePayment)
+          throw conflict(
+            'VENUE_PAYMENT_NOT_ACCEPTED',
+            'Este negocio no acepta pago presencial en el local.',
+          );
+      }
       if (total !== input.expectedTotalCents) {
         throw conflict(
           'CART_TOTAL_CHANGED',
@@ -495,9 +512,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           provider:
             requestedPaymentMethod === 'BEERRY_WALLET'
               ? 'beerry_wallet'
-              : this.paymentGateway.provider,
+              : requestedPaymentMethod === 'PAGO_PRESENCIAL'
+                ? 'pago_presencial'
+                : this.paymentGateway.provider,
           amountCents:
-            requestedPaymentMethod === 'BEERRY_WALLET' ? total : total - promotionalCreditCents,
+            requestedPaymentMethod === 'BEERRY_WALLET' ||
+            requestedPaymentMethod === 'PAGO_PRESENCIAL'
+              ? total
+              : total - promotionalCreditCents,
           currency: order.currency,
           expiresAt: reservationExpiresAt,
         },
@@ -520,6 +542,20 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         externalPaymentId,
         outcome: 'APPROVED',
         payload: { paymentMethod: 'BEERRY_WALLET' },
+      });
+      return this.getPayment(user, created.order.id);
+    }
+
+    if (requestedPaymentMethod === 'PAGO_PRESENCIAL') {
+      // Order stays PENDING: the ticket/QR is issued now so there is something
+      // to scan at the venue, but redemption stays blocked (assertOrderAllowsRedemption)
+      // until staff confirms the in-person payment via validateCode(confirmUse: true).
+      await this.prisma.$transaction(async (tx) => {
+        const order = await tx.order.findUniqueOrThrow({
+          where: { id: created.order.id },
+          include: { items: true },
+        });
+        await this.issueOrderResources(tx, order);
       });
       return this.getPayment(user, created.order.id);
     }
@@ -1943,7 +1979,11 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const attempts = await this.prisma.paymentAttempt.findMany({
       where: { purpose: 'ORDER_PAYMENT', status: 'PENDING', expiresAt: { lte: now } },
-      select: { id: true, orderId: true, order: { select: { userId: true } } },
+      select: {
+        id: true,
+        orderId: true,
+        order: { select: { userId: true, paymentMethod: true } },
+      },
       take: 100,
     });
     for (const attempt of attempts) {
@@ -1962,6 +2002,25 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           data: { status: 'EXPIRED' },
         });
         await this.releaseOrderReservations(tx, orderId, 'EXPIRED');
+        if (order.paymentMethod === 'PAGO_PRESENCIAL') {
+          // Unlike every other payment method, PAGO_PRESENCIAL issues the
+          // ticket/QR at checkout (see checkout()), before payment — so an
+          // expired reservation leaves a real, still-scannable code behind
+          // unless it's explicitly revoked here.
+          const revoked = {
+            status: RedeemableStatus.CANCELLED,
+            revokedAt: now,
+            revokedReason: 'VENUE_PAYMENT_EXPIRED',
+          };
+          await tx.ticket.updateMany({
+            where: { orderId, status: RedeemableStatus.AVAILABLE },
+            data: revoked,
+          });
+          await tx.consumableRight.updateMany({
+            where: { orderId, status: RedeemableStatus.AVAILABLE },
+            data: revoked,
+          });
+        }
         await this.notifications?.notifyFromTemplate(
           order.userId,
           'PAYMENT_EXPIRED',
@@ -2508,6 +2567,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    const pendingVenuePayment =
+      resource.order.paymentMethod === 'PAGO_PRESENCIAL' && resource.order.status === 'PENDING';
+
+    if (pendingVenuePayment && confirmUse) {
+      await this.assertVenuePaymentPermission(user, clubId);
+      await this.confirmVenuePaymentForOrder(resource.order.id);
+    }
+
     if (confirmUse) {
       const usedAt = new Date();
       let redeemed = false;
@@ -2621,11 +2688,21 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     return {
       validation: {
         isValid: true,
-        statusLabel: confirmUse ? 'CANJEADO CORRECTAMENTE' : 'PENDIENTE DE VALIDACIÓN',
-        title: confirmUse ? 'Código utilizado' : 'Código listo para confirmar',
-        message: confirmUse
-          ? 'El canje se registró correctamente.'
-          : 'Confirma el canje para marcar este código como utilizado.',
+        ...(pendingVenuePayment && !confirmUse
+          ? {
+              requiresVenuePayment: true,
+              amountDueCents: resource.order.totalCents,
+              statusLabel: 'PAGO PENDIENTE EN EL LOCAL',
+              title: 'Cobra el pago presencial',
+              message: `Cobra S/ ${(resource.order.totalCents / 100).toFixed(2)} y confirma para completar el canje.`,
+            }
+          : {
+              statusLabel: confirmUse ? 'CANJEADO CORRECTAMENTE' : 'PENDIENTE DE VALIDACIÓN',
+              title: confirmUse ? 'Código utilizado' : 'Código listo para confirmar',
+              message: confirmUse
+                ? 'El canje se registró correctamente.'
+                : 'Confirma el canje para marcar este código como utilizado.',
+            }),
         attendeeName: resource.owner.fullName,
         attendeeReference: `${resource.owner.phoneCountryCode} ${resource.owner.phoneNumber}`,
         attendeeImageUrl,
@@ -3175,6 +3252,92 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         );
       }
     }
+  }
+
+  private async assertVenuePaymentPermission(user: AuthenticatedUser, clubId: string) {
+    if (user.role === UserRole.SUPER_ADMIN) return;
+    const admin = await this.prisma.clubAdmin.findUnique({
+      where: { clubId_userId: { clubId, userId: user.id } },
+      select: { id: true },
+    });
+    if (admin) return;
+    const worker = await this.prisma.clubWorker.findFirst({
+      where: {
+        clubId,
+        userId: user.id,
+        status: ClubWorkerStatus.ACTIVE,
+        permissions: { has: WorkerPermission.CONFIRM_VENUE_PAYMENT },
+      },
+      select: { id: true },
+    });
+    if (!worker) {
+      throw forbidden(
+        'VENUE_PAYMENT_PERMISSION_REQUIRED',
+        'No tienes permiso para confirmar pagos presenciales.',
+      );
+    }
+  }
+
+  // Mirrors processPaymentEvent's APPROVED branch, but for a payment that is
+  // confirmed by door staff rather than reported by a payment gateway: the
+  // ticket/QR was already issued at checkout (see checkout()'s PAGO_PRESENCIAL
+  // branch), so this only needs to settle the money side, not issue resources.
+  // Unlike the gateway flow, an unfulfillable reservation here means nothing
+  // was ever actually charged, so it fails loudly instead of opening a refund.
+  private async confirmVenuePaymentForOrder(orderId: string) {
+    const confirmedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`);
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: { items: true, paymentAttempts: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      });
+      if (order.status !== 'PENDING' || order.paymentMethod !== 'PAGO_PRESENCIAL') return;
+      const attempt = order.paymentAttempts[0];
+      if (!attempt) throw new Error('VENUE_PAYMENT_ATTEMPT_NOT_FOUND');
+      const fulfilled = await this.confirmOrderReservations(tx, order, confirmedAt);
+      if (!fulfilled) {
+        throw conflict(
+          'VENUE_RESERVATION_EXPIRED',
+          'La reserva venció antes de poder cobrarla. Pide que vuelva a comprar.',
+        );
+      }
+      await tx.paymentAttempt.update({
+        where: { id: attempt.id },
+        data: { status: 'APPROVED', approvedAt: confirmedAt },
+      });
+      await tx.order.update({
+        where: { id: orderId },
+        data: { status: 'PAID', paidAt: confirmedAt },
+      });
+      const wallet = await tx.wallet.upsert({
+        where: { userId: order.userId },
+        create: { userId: order.userId, totalSpentCents: attempt.amountCents },
+        update: { totalSpentCents: { increment: attempt.amountCents } },
+      });
+      await tx.walletMovement.create({
+        data: {
+          walletId: wallet.id,
+          type: 'PURCHASE',
+          status: 'COMPLETED',
+          amountCents: -attempt.amountCents,
+          description: 'Compra confirmada por pago presencial',
+          referenceId: orderId,
+          completedAt: confirmedAt,
+        },
+      });
+      await this.ledger?.postSale(tx, {
+        orderId,
+        paymentAttemptId: attempt.id,
+        providerEventId: `venue:${attempt.id}:confirmed`,
+        customerUserId: order.userId,
+        clubId: order.clubId,
+        provider: 'pago_presencial',
+        amountCents: order.totalCents,
+        currency: attempt.currency,
+      });
+      await this.referrals?.createRewardForPaidOrder(tx, orderId);
+    });
   }
 
   private async assertClubPermission(

@@ -13,8 +13,10 @@ import { SellerConnectionService } from '../application/seller-connection.servic
 import {
   SellerConnectionAuthorizationResponseDto,
   SellerConnectionResponseDto,
+  VenuePaymentAcceptanceResponseDto,
   WalletAcceptanceResponseDto,
 } from './payments.response.dto';
+import { VenuePaymentAcceptanceDto } from './venue-payment-acceptance.dto';
 import { WalletAcceptanceDto } from './wallet-acceptance.dto';
 
 @ApiTags('Mercado Pago connections')
@@ -45,6 +47,31 @@ export class MercadoPagoConnectionsController {
     @Body() input: WalletAcceptanceDto,
   ): Promise<WalletAcceptanceResponseDto> {
     return this.connections.setWalletAcceptance(user, clubId, input.enabled);
+  }
+
+  @ApiOperation({
+    summary:
+      'Consultar si un club acepta pago presencial en el local (CUSTOMER, WORKER, ADMIN, SUPER_ADMIN)',
+  })
+  @ApiResponse({ status: 200, type: VenuePaymentAcceptanceResponseDto })
+  @Get('venue-payment-acceptance')
+  venuePaymentAcceptance(
+    @Param('clubId') clubId: string,
+  ): Promise<VenuePaymentAcceptanceResponseDto> {
+    return this.connections.venuePaymentAcceptance(clubId);
+  }
+
+  @ApiOperation({
+    summary: 'Configurar la aceptación de pago presencial del club (ADMIN, SUPER_ADMIN)',
+  })
+  @ApiResponse({ status: 201, type: VenuePaymentAcceptanceResponseDto })
+  @Post('venue-payment-acceptance')
+  setVenuePaymentAcceptance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clubId') clubId: string,
+    @Body() input: VenuePaymentAcceptanceDto,
+  ): Promise<VenuePaymentAcceptanceResponseDto> {
+    return this.connections.setVenuePaymentAcceptance(user, clubId, input.enabled);
   }
 
   @ApiResponse({ status: 200, type: SellerConnectionResponseDto })

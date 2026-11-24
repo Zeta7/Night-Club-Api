@@ -6,6 +6,11 @@ export class WalletAcceptanceResponseDto {
   enabled!: boolean;
 }
 
+export class VenuePaymentAcceptanceResponseDto {
+  @ApiProperty({ type: 'boolean' })
+  enabled!: boolean;
+}
+
 export class SellerConnectionResponseDto {
   @ApiProperty({ type: 'string' })
   provider!: string;
