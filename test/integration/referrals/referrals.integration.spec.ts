@@ -386,4 +386,42 @@ describe('Module 17 - referrals, rewards and shared credit', () => {
       (await prisma.wallet.findUniqueOrThrow({ where: { userId: recipientId } })).balanceCents,
     ).toBe(20);
   });
+
+  it('spends only non-TOP_UP credit when paying with wallet balance (top-ups are disabled)', async () => {
+    const stamp = Date.now().toString().slice(-7);
+    const buyer = await prisma.user.create({
+      data: {
+        phoneCountryCode: '+51',
+        phoneNumber: `76${stamp}`,
+        passwordHash: 'test',
+        fullName: `Credito mixto ${suffix}`,
+        role: UserRole.CUSTOMER,
+        status: 'ACTIVE',
+        phoneVerifiedAt: new Date(),
+      },
+    });
+    userIds.push(buyer.id);
+    const wallet = await prisma.wallet.create({ data: { userId: buyer.id, balanceCents: 1300 } });
+    await prisma.walletCreditLot.create({
+      data: { walletId: wallet.id, source: 'TOP_UP', originalAmountCents: 1000, remainingAmountCents: 1000 },
+    });
+    await prisma.walletCreditLot.create({
+      data: { walletId: wallet.id, source: 'PROMOTION', originalAmountCents: 300, remainingAmountCents: 300 },
+    });
+
+    const order = await paidOrder(buyer.id, 300);
+    await prisma.$transaction((tx) => service.consumeWalletBalance(tx, buyer.id, order.id, 300));
+
+    const afterFirstPurchase = await prisma.wallet.findUniqueOrThrow({ where: { id: wallet.id } });
+    expect(afterFirstPurchase.balanceCents).toBe(1000);
+    const topUpLot = await prisma.walletCreditLot.findFirstOrThrow({
+      where: { walletId: wallet.id, source: 'TOP_UP' },
+    });
+    expect(topUpLot.remainingAmountCents).toBe(1000);
+
+    const secondOrder = await paidOrder(buyer.id, 1000);
+    await expect(
+      prisma.$transaction((tx) => service.consumeWalletBalance(tx, buyer.id, secondOrder.id, 1000)),
+    ).rejects.toMatchObject({ response: { error: { code: 'INSUFFICIENT_WALLET_BALANCE' } } });
+  });
 });

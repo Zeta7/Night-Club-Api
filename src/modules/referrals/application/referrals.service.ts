@@ -540,23 +540,34 @@ export class ReferralsService implements OnModuleInit, OnModuleDestroy {
       Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${'customer-wallet:' + userId}))::text`,
     );
     const wallet = await tx.wallet.findUnique({ where: { userId } });
-    if (!wallet || wallet.balanceCents < totalCents) {
+    if (!wallet) {
       throw conflict(
         'INSUFFICIENT_WALLET_BALANCE',
-        'Saldo insuficiente. Recarga tu billetera o paga el total con Mercado Pago.',
+        'No tienes crédito disponible. Paga el total con Mercado Pago.',
       );
     }
     const now = new Date();
+    // La recarga de saldo (TOP_UP) esta desactivada: solo se puede pagar con
+    // credito que Beerry otorga (recompensas de referidos, reembolsos,
+    // promociones), nunca con dinero que el cliente deposito directamente.
     const lots = await tx.walletCreditLot.findMany({
       where: {
         walletId: wallet.id,
         status: { in: ['AVAILABLE', 'PARTIALLY_USED'] },
         remainingAmountCents: { gt: 0 },
         availableAt: { lte: now },
+        source: { not: 'TOP_UP' },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       orderBy: [{ expiresAt: 'asc' }, { createdAt: 'asc' }],
     });
+    const availableCents = lots.reduce((sum, lot) => sum + lot.remainingAmountCents, 0);
+    if (availableCents < totalCents) {
+      throw conflict(
+        'INSUFFICIENT_WALLET_BALANCE',
+        'Crédito insuficiente. Paga el total con Mercado Pago.',
+      );
+    }
     let pending = totalCents;
     let customerFundedCents = 0;
     for (const lot of lots) {
@@ -579,7 +590,7 @@ export class ReferralsService implements OnModuleInit, OnModuleDestroy {
           data: { status: remaining === 0 ? 'USED' : 'PARTIALLY_USED' },
         });
       }
-      if (lot.source === 'TOP_UP' || lot.source === 'REFUND') customerFundedCents += used;
+      if (lot.source === 'REFUND') customerFundedCents += used;
       pending -= used;
     }
     if (pending > 0) {
@@ -598,7 +609,7 @@ export class ReferralsService implements OnModuleInit, OnModuleDestroy {
         type: 'PURCHASE',
         status: 'COMPLETED',
         amountCents: -totalCents,
-        description: 'Compra pagada con saldo Beerry',
+        description: 'Compra pagada con crédito de referidos',
         referenceId: orderId,
         completedAt: now,
       },

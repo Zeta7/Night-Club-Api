@@ -654,73 +654,19 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  async createWalletTopUp(user: AuthenticatedUser, amountCents: number, idempotencyKey: string) {
-    const minimum = Number(this.config.get<string>('WALLET_TOP_UP_MIN_CENTS', '200'));
-    const maximum = Number(this.config.get<string>('WALLET_TOP_UP_MAX_CENTS', '100000'));
-    if (amountCents < minimum || amountCents > maximum) {
-      throw badRequest(
-        'WALLET_TOP_UP_AMOUNT_OUT_OF_RANGE',
-        `La recarga debe estar entre S/ ${(minimum / 100).toFixed(2)} y S/ ${(maximum / 100).toFixed(2)}.`,
-      );
-    }
-    const existing = await this.prisma.walletTopUp.findUnique({
-      where: { idempotencyKey },
-      include: { paymentAttempt: true },
-    });
-    if (existing) {
-      if (existing.userId !== user.id)
-        throw conflict('IDEMPOTENCY_KEY_CONFLICT', 'La clave ya fue utilizada.');
-      return this.getWalletTopUp(user, existing.id);
-    }
-    const payer = await this.prisma.user.findUnique({
-      where: { id: user.id },
-      select: { email: true, fullName: true },
-    });
-    const created = await this.prisma.$transaction(async (tx) => {
-      const wallet = await tx.wallet.upsert({
-        where: { userId: user.id },
-        create: { userId: user.id },
-        update: {},
-      });
-      const topUp = await tx.walletTopUp.create({
-        data: { userId: user.id, walletId: wallet.id, amountCents, idempotencyKey },
-      });
-      const attempt = await tx.paymentAttempt.create({
-        data: {
-          walletTopUpId: topUp.id,
-          purpose: 'WALLET_TOP_UP',
-          provider: this.walletTopUpGateway().provider,
-          amountCents,
-          expiresAt: new Date(Date.now() + WALLET_TOP_UP_WINDOW_MS),
-        },
-      });
-      return { topUp, attempt };
-    });
-    const providerPayment = await this.walletTopUpGateway().createPayment({
-      attemptId: created.attempt.id,
-      orderId: created.topUp.id,
-      amountCents,
-      currency: created.topUp.currency,
-      payerEmail: this.paymentPayerEmail(payer?.email),
-      subject: `Recarga de billetera Beerry - ${payer?.fullName ?? user.id}`,
-      expiresAt: created.attempt.expiresAt ?? undefined,
-    });
-    const attempt = await this.prisma.paymentAttempt.update({
-      where: { id: created.attempt.id },
-      data: {
-        externalPaymentId: providerPayment.externalPaymentId,
-        externalCheckoutId:
-          this.walletTopUpGateway().provider === 'mercado_pago'
-            ? providerPayment.externalPaymentId
-            : undefined,
-        sellerExternalId: providerPayment.sellerExternalId,
-        providerData: {
-          ...providerPayment.providerData,
-          checkoutUrl: providerPayment.checkoutUrl,
-        },
-      },
-    });
-    return this.topUpResponse(created.topUp, attempt, providerPayment.checkoutUrl);
+  // Recarga de saldo real desactivada: por ahora Beerry solo ofrece pago por
+  // pasarela y pago presencial. El credito de referidos (no financiado por
+  // el cliente) sigue disponible via consumeWalletBalance. La implementacion
+  // completa de la recarga sigue en el historial de git si se retoma luego.
+  async createWalletTopUp(
+    _user: AuthenticatedUser,
+    _amountCents: number,
+    _idempotencyKey: string,
+  ): Promise<never> {
+    throw conflict(
+      'WALLET_TOP_UP_DISABLED',
+      'La recarga de saldo no está disponible por ahora. Paga con Mercado Pago o usa tu crédito de referidos si tienes.',
+    );
   }
 
   async listWalletTopUps(user: AuthenticatedUser) {
