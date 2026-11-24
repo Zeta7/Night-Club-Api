@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UserRole, UserStatus } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'node:crypto';
 import { buildMediaUrl } from '../../../shared/infrastructure/media/media-url';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import {
@@ -121,6 +123,68 @@ export class UsersService {
       message: 'Perfil actualizado correctamente.',
       user: toUserProfile(updatedUser, this.config),
     };
+  }
+
+  async deleteMyAccount(currentUser: AuthenticatedUser) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: currentUser.id },
+      include: { wallet: true },
+    });
+
+    if (!user) {
+      throw notFound('USER_NOT_FOUND', 'No encontramos el usuario autenticado.');
+    }
+
+    if (user.status === UserStatus.DELETED) {
+      throw conflict('ACCOUNT_ALREADY_DELETED', 'Tu cuenta ya fue eliminada.');
+    }
+
+    if (user.wallet && user.wallet.balanceCents > 0) {
+      throw conflict(
+        'WALLET_BALANCE_NOT_ZERO',
+        'Debes usar o retirar el saldo de tu billetera antes de eliminar tu cuenta.',
+      );
+    }
+
+    const adminMemberships = await this.prisma.clubAdmin.count({
+      where: { userId: currentUser.id },
+    });
+
+    if (adminMemberships > 0) {
+      throw conflict(
+        'ACTIVE_BUSINESS_ADMIN',
+        'No puedes eliminar tu cuenta mientras administres un negocio. Transfiere o da de baja el negocio primero.',
+      );
+    }
+
+    const unusablePasswordHash = await bcrypt.hash(randomUUID(), 12);
+
+    await this.prisma.$transaction(async (tx) => {
+      await this.uploadsService.queueObjectDeletion(user.profileImageUrl, tx);
+
+      await tx.user.update({
+        where: { id: currentUser.id },
+        data: {
+          status: UserStatus.DELETED,
+          fullName: 'Usuario eliminado',
+          email: null,
+          profileImageUrl: null,
+          referralCode: null,
+          phoneCountryCode: 'XX',
+          phoneNumber: `deleted-${currentUser.id}`,
+          passwordHash: unusablePasswordHash,
+        },
+      });
+
+      await tx.refreshToken.updateMany({
+        where: { userId: currentUser.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+
+      await tx.deviceToken.deleteMany({ where: { userId: currentUser.id } });
+    });
+
+    return { message: 'Tu cuenta fue eliminada correctamente.' };
   }
 
   private assertCanSearchUsers(currentUser: AuthenticatedUser) {
