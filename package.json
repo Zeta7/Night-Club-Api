@@ -27,7 +27,8 @@
     "prelaunch:seed-synthetic": "node --env-file=.env scripts/seed-prelaunch-synthetic.cjs",
     "prelaunch:demo:seed": "node --env-file=.env scripts/seed-prelaunch-synthetic.cjs",
     "prelaunch:demo:clear": "node --env-file=.env scripts/clear-prelaunch-demo.cjs",
-    "prelaunch:smoke-admin": "node --env-file=.env scripts/smoke-prelaunch-admin.cjs"
+    "prelaunch:smoke-admin": "node --env-file=.env scripts/smoke-prelaunch-admin.cjs",
+    "review:seed-demo-accounts": "node --env-file=.env scripts/seed-review-demo-accounts.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1079.0",
