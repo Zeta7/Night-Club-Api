@@ -282,7 +282,7 @@ export class PublishBusinessPreLaunchApplicationDto {
   @IsInteger()
   @Min(0)
   benefitCount = 0;
-  @ApiProperty({ default: true }) @IsBoolean() isPublic = true;
+  @ApiProperty({ type: 'boolean', default: true }) @IsBoolean() isPublic = true;
   @ApiProperty({ type: 'integer', default: 0 })
   @Type(() => Number)
   @IsInteger()
