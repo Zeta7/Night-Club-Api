@@ -180,6 +180,23 @@ describe('Venue payment (pago presencial)', () => {
     expect(ticket.status).toBe('AVAILABLE');
   });
 
+  it("flags the ticket as payment-pending in the owner's own list until paid", async () => {
+    const { checkout, ticket } = await reserveAtVenue();
+    const beforePayment = await service.listTickets(customer());
+    expect(beforePayment.items.find((item) => item.id === ticket.id)).toMatchObject({
+      paymentPending: true,
+      amountDueCents: 3000,
+    });
+
+    await service.validateCode(doorWorker(), clubId, CommerceItemType.TICKET, ticket.code, true);
+
+    const afterPayment = await service.listTickets(customer());
+    expect(afterPayment.items.find((item) => item.id === ticket.id)).toMatchObject({
+      paymentPending: false,
+      amountDueCents: null,
+    });
+  });
+
   it('previews a pending venue payment without charging or redeeming', async () => {
     const { ticket } = await reserveAtVenue();
     const preview = await service.validateCode(

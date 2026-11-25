@@ -14,6 +14,8 @@ import {
   EventStatus,
   Order,
   OrderItem,
+  OrderPaymentMethod,
+  OrderStatus,
   PaymentAttempt,
   Prisma,
   ProductDeliveryMode,
@@ -4077,10 +4079,19 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       items: (
         await this.prisma.ticket.findMany({
           where: { ownerUserId: user.id },
-          include: { ticketType: true, club: true, event: true },
+          include: {
+            ticketType: true,
+            club: true,
+            event: true,
+            order: { select: { paymentMethod: true, status: true, totalCents: true } },
+          },
           orderBy: { createdAt: 'desc' },
         })
-      ).map((item) => ({ ...item, club: clubWithProfile(item.club) })),
+      ).map((item) => ({
+        ...item,
+        club: clubWithProfile(item.club),
+        ...venuePaymentFields(item.order),
+      })),
     };
   }
 
@@ -4088,17 +4099,31 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     const [rights, deliveries] = await Promise.all([
       this.prisma.consumableRight.findMany({
         where: { ownerUserId: user.id },
-        include: { product: true, promotion: true, club: true, event: true },
+        include: {
+          product: true,
+          promotion: true,
+          club: true,
+          event: true,
+          order: { select: { paymentMethod: true, status: true, totalCents: true } },
+        },
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.productDelivery.findMany({
         where: { ownerUserId: user.id },
-        include: { club: true, items: { include: { product: true } } },
+        include: {
+          club: true,
+          items: { include: { product: true } },
+          order: { select: { paymentMethod: true, status: true, totalCents: true } },
+        },
         orderBy: { createdAt: 'desc' },
       }),
     ]);
     return {
-      rights: rights.map((right) => ({ ...right, club: clubWithProfile(right.club) })),
+      rights: rights.map((right) => ({
+        ...right,
+        club: clubWithProfile(right.club),
+        ...venuePaymentFields(right.order),
+      })),
       deliveries: deliveries.map((delivery) => ({
         ...delivery,
         club: clubWithProfile(delivery.club),
@@ -4112,7 +4137,24 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           quantity: item.quantity,
           imageUrl: item.product.imageUrl,
         })),
+        ...venuePaymentFields(delivery.order),
       })),
     };
   }
+}
+
+// A PAGO_PRESENCIAL order issues its ticket/consumable/delivery before being
+// paid (see checkout()'s PAGO_PRESENCIAL branch), unlike every other payment
+// method -- so the owner's own "Mis QR" list needs to say so explicitly
+// instead of looking like an ordinary ready-to-redeem code.
+function venuePaymentFields(order: {
+  paymentMethod: OrderPaymentMethod;
+  status: OrderStatus;
+  totalCents: number;
+}) {
+  const paymentPending = order.paymentMethod === 'PAGO_PRESENCIAL' && order.status === 'PENDING';
+  return {
+    paymentPending,
+    amountDueCents: paymentPending ? order.totalCents : null,
+  };
 }

@@ -161,6 +161,12 @@ export class OwnedTicketDto {
 
   @ApiProperty({ type: 'string' })
   ownerUserId!: string;
+
+  @ApiProperty({ type: 'boolean' })
+  paymentPending!: boolean;
+
+  @ApiProperty({ type: 'integer', nullable: true })
+  amountDueCents!: number | null;
 }
 
 export class OwnedTicketsResponseDto {
@@ -330,6 +336,12 @@ export class OwnedConsumableRightDto {
 
   @ApiProperty({ type: 'string', nullable: true })
   promotionId!: string | null;
+
+  @ApiProperty({ type: 'boolean' })
+  paymentPending!: boolean;
+
+  @ApiProperty({ type: 'integer', nullable: true })
+  amountDueCents!: number | null;
 }
 
 export class OwnedProductDeliveryDto {
@@ -380,6 +392,12 @@ export class OwnedProductDeliveryDto {
 
   @ApiProperty({ type: () => [DeliveryItemDto] })
   items!: DeliveryItemDto[];
+
+  @ApiProperty({ type: 'boolean' })
+  paymentPending!: boolean;
+
+  @ApiProperty({ type: 'integer', nullable: true })
+  amountDueCents!: number | null;
 }
 
 export class OwnedConsumablesResponseDto {
