@@ -183,10 +183,9 @@ describe('Venue payment (pago presencial)', () => {
   it("flags the ticket as payment-pending in the owner's own list until paid", async () => {
     const { checkout, ticket } = await reserveAtVenue();
     const beforePayment = await service.listTickets(customer());
-    expect(beforePayment.items.find((item) => item.id === ticket.id)).toMatchObject({
-      paymentPending: true,
-      amountDueCents: 3000,
-    });
+    const beforeItem = beforePayment.items.find((item) => item.id === ticket.id);
+    expect(beforeItem).toMatchObject({ paymentPending: true, amountDueCents: 3000 });
+    expect(beforeItem?.paymentDueAt).not.toBeNull();
 
     await service.validateCode(doorWorker(), clubId, CommerceItemType.TICKET, ticket.code, true);
 
@@ -194,6 +193,7 @@ describe('Venue payment (pago presencial)', () => {
     expect(afterPayment.items.find((item) => item.id === ticket.id)).toMatchObject({
       paymentPending: false,
       amountDueCents: null,
+      paymentDueAt: null,
     });
   });
 

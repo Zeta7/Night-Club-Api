@@ -4083,7 +4083,18 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
             ticketType: true,
             club: true,
             event: true,
-            order: { select: { paymentMethod: true, status: true, totalCents: true } },
+            order: {
+              select: {
+                paymentMethod: true,
+                status: true,
+                totalCents: true,
+                paymentAttempts: {
+                  orderBy: { createdAt: 'desc' },
+                  take: 1,
+                  select: { expiresAt: true },
+                },
+              },
+            },
           },
           orderBy: { createdAt: 'desc' },
         })
@@ -4104,7 +4115,18 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           promotion: true,
           club: true,
           event: true,
-          order: { select: { paymentMethod: true, status: true, totalCents: true } },
+          order: {
+            select: {
+              paymentMethod: true,
+              status: true,
+              totalCents: true,
+              paymentAttempts: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: { expiresAt: true },
+              },
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -4113,7 +4135,18 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         include: {
           club: true,
           items: { include: { product: true } },
-          order: { select: { paymentMethod: true, status: true, totalCents: true } },
+          order: {
+            select: {
+              paymentMethod: true,
+              status: true,
+              totalCents: true,
+              paymentAttempts: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                select: { expiresAt: true },
+              },
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -4151,10 +4184,12 @@ function venuePaymentFields(order: {
   paymentMethod: OrderPaymentMethod;
   status: OrderStatus;
   totalCents: number;
+  paymentAttempts: Array<{ expiresAt: Date | null }>;
 }) {
   const paymentPending = order.paymentMethod === 'PAGO_PRESENCIAL' && order.status === 'PENDING';
   return {
     paymentPending,
     amountDueCents: paymentPending ? order.totalCents : null,
+    paymentDueAt: paymentPending ? (order.paymentAttempts[0]?.expiresAt ?? null) : null,
   };
 }

@@ -167,6 +167,9 @@ export class OwnedTicketDto {
 
   @ApiProperty({ type: 'integer', nullable: true })
   amountDueCents!: number | null;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  paymentDueAt!: Date | null;
 }
 
 export class OwnedTicketsResponseDto {
@@ -342,6 +345,9 @@ export class OwnedConsumableRightDto {
 
   @ApiProperty({ type: 'integer', nullable: true })
   amountDueCents!: number | null;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  paymentDueAt!: Date | null;
 }
 
 export class OwnedProductDeliveryDto {
@@ -398,6 +404,9 @@ export class OwnedProductDeliveryDto {
 
   @ApiProperty({ type: 'integer', nullable: true })
   amountDueCents!: number | null;
+
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  paymentDueAt!: Date | null;
 }
 
 export class OwnedConsumablesResponseDto {
