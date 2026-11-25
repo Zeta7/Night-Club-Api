@@ -182,10 +182,13 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     const club = cart?.clubId
       ? await this.prisma.club.findUnique({
           where: { id: cart.clubId },
-          select: { acceptsWalletPayments: true },
+          select: { acceptsWalletPayments: true, acceptsVenuePayment: true },
         })
       : null;
-    return { acceptsWallet: club?.acceptsWalletPayments ?? false };
+    return {
+      acceptsWallet: club?.acceptsWalletPayments ?? false,
+      acceptsVenuePayment: club?.acceptsVenuePayment ?? false,
+    };
   }
 
   async checkout(user: AuthenticatedUser, input: CheckoutDto) {

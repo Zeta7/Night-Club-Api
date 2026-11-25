@@ -45,6 +45,9 @@ export class CheckoutResponseDto {
 export class PaymentOptionsResponseDto {
   @ApiProperty({ type: 'boolean' })
   acceptsWallet!: boolean;
+
+  @ApiProperty({ type: 'boolean' })
+  acceptsVenuePayment!: boolean;
 }
 
 export class CartItemDto {
