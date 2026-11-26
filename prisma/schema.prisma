@@ -1374,6 +1374,8 @@ model TicketType {
   saleStartAt         DateTime?
   saleEndAt           DateTime?
   status              TicketTypeStatus @default(ACTIVE)
+  /// null = inherita el flag del club; false = fuerza solo pasarela para esta entrada.
+  venuePaymentOverride Boolean?
   createdAt           DateTime         @default(now())
   updatedAt           DateTime         @updatedAt
 
@@ -1398,6 +1400,8 @@ model Product {
   currency      String        @default("PEN")
   stockQuantity Int
   status        ProductStatus @default(ACTIVE)
+  /// null = inherita el flag del club; false = fuerza solo pasarela para este producto.
+  venuePaymentOverride Boolean?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -1425,6 +1429,8 @@ model Promotion {
   status          PromotionStatus      @default(ACTIVE)
   startsAt        DateTime?
   endsAt          DateTime?
+  /// null = inherita el flag del club; false = fuerza solo pasarela para esta promoción.
+  venuePaymentOverride Boolean?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
 
@@ -2040,6 +2046,7 @@ model ProductDeliveryItem {
   productId         String
   nameSnapshot      String
   quantity          Int
+  deliveredQuantity Int    @default(0)
 
   productDelivery ProductDelivery @relation(fields: [productDeliveryId], references: [id], onDelete: Cascade)
   orderItem       OrderItem       @relation(fields: [orderItemId], references: [id])

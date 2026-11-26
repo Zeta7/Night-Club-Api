@@ -187,7 +187,15 @@ describe('Venue payment (pago presencial)', () => {
     expect(beforeItem).toMatchObject({ paymentPending: true, amountDueCents: 3000 });
     expect(beforeItem?.paymentDueAt).not.toBeNull();
 
-    await service.validateCode(doorWorker(), clubId, CommerceItemType.TICKET, ticket.code, true);
+    await service.validateCode(
+      doorWorker(),
+      clubId,
+      CommerceItemType.TICKET,
+      ticket.code,
+      true,
+      undefined,
+      true,
+    );
 
     const afterPayment = await service.listTickets(customer());
     expect(afterPayment.items.find((item) => item.id === ticket.id)).toMatchObject({
@@ -219,13 +227,57 @@ describe('Venue payment (pago presencial)', () => {
   it('rejects confirming payment without the CONFIRM_VENUE_PAYMENT permission', async () => {
     const { ticket } = await reserveAtVenue();
     await expect(
-      service.validateCode(scannerOnlyWorker(), clubId, CommerceItemType.TICKET, ticket.code, true),
+      service.validateCode(
+        scannerOnlyWorker(),
+        clubId,
+        CommerceItemType.TICKET,
+        ticket.code,
+        true,
+        undefined,
+        true,
+      ),
     ).rejects.toMatchObject({
       status: 403,
       response: { error: { code: 'VENUE_PAYMENT_PERMISSION_REQUIRED' } },
     });
     const unchanged = await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
     expect(unchanged.status).toBe('AVAILABLE');
+  });
+
+  it('pays without redeeming, then redeems separately in a later scan', async () => {
+    const { checkout, ticket } = await reserveAtVenue();
+
+    const paid = await service.validateCode(
+      doorWorker(),
+      clubId,
+      CommerceItemType.TICKET,
+      ticket.code,
+      false,
+      undefined,
+      true,
+    );
+    expect(paid.validation).toMatchObject({ isValid: true });
+    expect((paid.validation as { requiresVenuePayment?: boolean }).requiresVenuePayment).toBeFalsy();
+
+    const stillAvailable = await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+    expect(stillAvailable.status).toBe('AVAILABLE');
+    expect(stillAvailable.redemptionCount).toBe(0);
+    const paidOrder = await prisma.order.findUniqueOrThrow({ where: { id: checkout.orderId } });
+    expect(paidOrder.status).toBe('PAID');
+
+    const redeemed = await service.validateCode(
+      doorWorker(),
+      clubId,
+      CommerceItemType.TICKET,
+      ticket.code,
+      true,
+    );
+    expect(redeemed.validation).toMatchObject({
+      isValid: true,
+      statusLabel: 'CANJEADO CORRECTAMENTE',
+    });
+    const finalTicket = await prisma.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+    expect(finalTicket.status).toBe('USED');
   });
 
   it('confirms payment and redeems the ticket in one action, crediting the club ledger', async () => {
@@ -235,6 +287,8 @@ describe('Venue payment (pago presencial)', () => {
       clubId,
       CommerceItemType.TICKET,
       ticket.code,
+      true,
+      undefined,
       true,
     );
     expect(confirmed.validation).toMatchObject({
@@ -303,7 +357,15 @@ describe('Venue payment (pago presencial)', () => {
     });
 
     await expect(
-      service.validateCode(doorWorker(), clubId, CommerceItemType.TICKET, ticket.code, true),
+      service.validateCode(
+        doorWorker(),
+        clubId,
+        CommerceItemType.TICKET,
+        ticket.code,
+        true,
+        undefined,
+        true,
+      ),
     ).rejects.toMatchObject({ response: { error: { code: 'VENUE_RESERVATION_EXPIRED' } } });
   });
 });

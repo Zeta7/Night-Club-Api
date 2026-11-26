@@ -67,6 +67,14 @@ export class TicketTypeDto {
   @ApiProperty({ enum: TicketTypeStatus, enumName: 'TicketTypeStatus' })
   status!: TicketTypeStatus;
 
+  @ApiProperty({
+    type: 'boolean',
+    nullable: true,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para esta entrada.',
+  })
+  venuePaymentOverride!: boolean | null;
+
   @ApiProperty({ type: 'string', format: 'date-time' })
   createdAt!: Date;
 

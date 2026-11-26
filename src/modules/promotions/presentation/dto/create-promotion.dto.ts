@@ -78,6 +78,15 @@ export class CreatePromotionDto {
   @OptionalField()
   @IsBoolean()
   removeImage?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para esta promoción.',
+  })
+  @OptionalField({ nullable: true, type: 'boolean' })
+  @IsBoolean()
+  venuePaymentOverride?: boolean | null;
 }
 
 export class ListPromotionsQueryDto {

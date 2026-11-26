@@ -156,6 +156,14 @@ export class PromotionDto {
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
   endsAt!: Date | null;
 
+  @ApiProperty({
+    type: 'boolean',
+    nullable: true,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para esta promoción.',
+  })
+  venuePaymentOverride!: boolean | null;
+
   @ApiProperty({ type: 'string', format: 'date-time' })
   createdAt!: Date;
 

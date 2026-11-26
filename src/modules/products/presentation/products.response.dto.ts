@@ -32,6 +32,14 @@ export class ProductDto {
   @ApiProperty({ enum: ProductStatus, enumName: 'ProductStatus' })
   status!: ProductStatus;
 
+  @ApiProperty({
+    type: 'boolean',
+    nullable: true,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para este producto.',
+  })
+  venuePaymentOverride!: boolean | null;
+
   @ApiProperty({ type: 'string', format: 'date-time' })
   createdAt!: Date;
 

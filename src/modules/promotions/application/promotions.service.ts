@@ -67,6 +67,7 @@ export class PromotionsService {
           currency: normalizeCurrency(input.currency),
           startsAt,
           endsAt,
+          venuePaymentOverride: input.venuePaymentOverride ?? null,
           items: {
             create: resolvedItems.map((item) => ({
               itemType: item.itemType,
@@ -173,6 +174,7 @@ export class PromotionsService {
       currency?: string;
       startsAt?: Date | null;
       endsAt?: Date | null;
+      venuePaymentOverride?: boolean | null;
     } = {
       pricingMode,
       basePriceCents: totals.basePriceCents,
@@ -185,6 +187,11 @@ export class PromotionsService {
     if (input.currency !== undefined) data.currency = normalizeCurrency(input.currency);
     if (input.startsAt !== undefined || input.removeStartsAt) data.startsAt = startsAt;
     if (input.endsAt !== undefined || input.removeEndsAt) data.endsAt = endsAt;
+    if (input.clearVenuePaymentOverride) {
+      data.venuePaymentOverride = null;
+    } else if (input.venuePaymentOverride !== undefined) {
+      data.venuePaymentOverride = input.venuePaymentOverride;
+    }
 
     const promotion = await this.prisma.$transaction(async (tx) => {
       if (input.imageUploadId) {
@@ -600,6 +607,7 @@ const toPromotionResponse = (
     status: PromotionStatus;
     startsAt: Date | null;
     endsAt: Date | null;
+    venuePaymentOverride: boolean | null;
     createdAt: Date;
     updatedAt: Date;
     club: { id: string; name: string };
@@ -639,6 +647,7 @@ const toPromotionResponse = (
   status: promotion.status,
   startsAt: promotion.startsAt,
   endsAt: promotion.endsAt,
+  venuePaymentOverride: promotion.venuePaymentOverride,
   createdAt: promotion.createdAt,
   updatedAt: promotion.updatedAt,
   club: promotion.club,

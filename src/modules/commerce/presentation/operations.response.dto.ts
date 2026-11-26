@@ -111,6 +111,24 @@ export class CommerceOperationsResponseDto {
   devices!: CommerceOperationsDeviceDto[];
 }
 
+export class CodeValidationAccessItemDto {
+  /** `ProductDeliveryItem.id` — absent for TICKET/PROMOTION, which are already individual. */
+  @ApiPropertyOptional({ type: 'string' })
+  id?: string;
+
+  @ApiPropertyOptional({ type: 'string' })
+  productId?: string;
+
+  @ApiProperty({ type: 'string' })
+  name!: string;
+
+  @ApiProperty({ type: 'integer' })
+  quantity!: number;
+
+  @ApiPropertyOptional({ type: 'integer' })
+  deliveredQuantity?: number;
+}
+
 export class CodeValidationDto {
   @ApiProperty({ type: 'boolean' })
   isValid!: boolean;
@@ -159,6 +177,9 @@ export class CodeValidationDto {
 
   @ApiPropertyOptional({ type: 'integer' })
   amountDueCents?: number;
+
+  @ApiPropertyOptional({ type: () => [CodeValidationAccessItemDto] })
+  accessItems?: CodeValidationAccessItemDto[];
 }
 
 export class CodeValidationResponseDto {

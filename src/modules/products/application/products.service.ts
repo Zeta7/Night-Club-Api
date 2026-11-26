@@ -40,6 +40,7 @@ export class ProductsService {
           currency: normalizeCurrency(input.currency),
           stockQuantity: input.stockQuantity,
           status: resolveProductStatus(input.stockQuantity),
+          venuePaymentOverride: input.venuePaymentOverride ?? null,
         },
       });
     });
@@ -91,6 +92,7 @@ export class ProductsService {
       currency?: string;
       stockQuantity?: number;
       status?: ProductStatus;
+      venuePaymentOverride?: boolean | null;
     } = {};
 
     if (input.name !== undefined) data.name = normalizeText(input.name);
@@ -104,6 +106,11 @@ export class ProductsService {
       data.status = currentProduct.status === ProductStatus.INACTIVE
         ? ProductStatus.INACTIVE
         : resolveProductStatus(input.stockQuantity);
+    }
+    if (input.clearVenuePaymentOverride) {
+      data.venuePaymentOverride = null;
+    } else if (input.venuePaymentOverride !== undefined) {
+      data.venuePaymentOverride = input.venuePaymentOverride;
     }
 
     const product = await this.prisma.$transaction(async (tx) => {
@@ -244,6 +251,7 @@ const toProductResponse = (
     currency: string;
     stockQuantity: number;
     status: ProductStatus;
+    venuePaymentOverride: boolean | null;
     createdAt: Date;
     updatedAt: Date;
   },
@@ -259,6 +267,7 @@ const toProductResponse = (
   currency: product.currency,
   stockQuantity: product.stockQuantity,
   status: product.status,
+  venuePaymentOverride: product.venuePaymentOverride,
   createdAt: product.createdAt,
   updatedAt: product.updatedAt,
 });

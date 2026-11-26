@@ -239,6 +239,7 @@ export class TicketsService {
       perUserLimit: input.perUserLimit ?? null,
       saleStartAt,
       saleEndAt,
+      venuePaymentOverride: input.venuePaymentOverride ?? null,
     };
   }
 
@@ -257,6 +258,7 @@ export class TicketsService {
       saleStartAt?: Date | null;
       saleEndAt?: Date | null;
       status?: TicketTypeStatus;
+      venuePaymentOverride?: boolean | null;
     } = {};
     if (input.name !== undefined) data.name = normalizeText(input.name);
     if (input.description !== undefined)
@@ -282,6 +284,11 @@ export class TicketsService {
       this.assertSaleRange(saleStartAt, saleEndAt);
       if (input.saleStartAt !== undefined) data.saleStartAt = saleStartAt;
       if (input.saleEndAt !== undefined) data.saleEndAt = saleEndAt;
+    }
+    if (input.clearVenuePaymentOverride) {
+      data.venuePaymentOverride = null;
+    } else if (input.venuePaymentOverride !== undefined) {
+      data.venuePaymentOverride = input.venuePaymentOverride;
     }
     return data;
   }
@@ -377,6 +384,7 @@ const toTicketTypeResponse = (ticketType: {
   saleStartAt: Date | null;
   saleEndAt: Date | null;
   status: TicketTypeStatus;
+  venuePaymentOverride: boolean | null;
   createdAt: Date;
   updatedAt: Date;
   club: { id: string; name: string };
@@ -397,6 +405,7 @@ const toTicketTypeResponse = (ticketType: {
   saleStartAt: ticketType.saleStartAt,
   saleEndAt: ticketType.saleEndAt,
   status: ticketType.status,
+  venuePaymentOverride: ticketType.venuePaymentOverride,
   createdAt: ticketType.createdAt,
   updatedAt: ticketType.updatedAt,
   club: ticketType.club,

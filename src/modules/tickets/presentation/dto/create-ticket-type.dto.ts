@@ -1,6 +1,6 @@
 import { IsInteger, OptionalField } from '../../../../shared/presentation/dto-fields';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsDateString, IsNotEmpty, IsNumber, IsString, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsNotEmpty, IsNumber, IsString, MaxLength, Min } from 'class-validator';
 
 export class CreateTicketTypeDto {
   @ApiProperty({ example: 'Entrada General' })
@@ -44,4 +44,13 @@ export class CreateTicketTypeDto {
   @IsDateString({}, { message: 'La fecha de fin de venta debe ser ISO valida.' })
   @OptionalField({ nullable: true, type: String })
   saleEndAt?: string | null;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para esta entrada.',
+  })
+  @IsBoolean({ message: 'venuePaymentOverride debe ser booleano.' })
+  @OptionalField({ nullable: true, type: 'boolean' })
+  venuePaymentOverride?: boolean | null;
 }

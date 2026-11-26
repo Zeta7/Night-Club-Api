@@ -62,6 +62,7 @@ import { AddCartItemDto } from '../presentation/add-cart-item.dto';
 import { CheckoutDto } from '../presentation/checkout.dto';
 import { ClubOrdersQueryDto } from '../presentation/club-orders-query.dto';
 import { UpdateProductDeliveryDto } from '../presentation/update-product-delivery.dto';
+import { ValidateCodeItemDto } from '../presentation/validate-code.dto';
 import { readEventSnapshot } from './order-snapshot';
 import {
   PAYMENT_GATEWAY,
@@ -179,7 +180,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
   async paymentOptions(user: AuthenticatedUser) {
     const cart = await this.prisma.cart.findUnique({
       where: { userId: user.id },
-      select: { clubId: true },
+      select: { clubId: true, items: { select: { itemId: true, itemType: true } } },
     });
     const club = cart?.clubId
       ? await this.prisma.club.findUnique({
@@ -187,10 +188,60 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           select: { acceptsWalletPayments: true, acceptsVenuePayment: true },
         })
       : null;
+    const acceptsVenuePayment =
+      (club?.acceptsVenuePayment ?? false) &&
+      (cart ? await this.allCartItemsAllowVenuePayment(cart.items) : true);
     return {
       acceptsWallet: club?.acceptsWalletPayments ?? false,
-      acceptsVenuePayment: club?.acceptsVenuePayment ?? false,
+      acceptsVenuePayment,
     };
+  }
+
+  /** null override => inherits the club's flag; false forces gateway-only for that listing. */
+  private effectiveAcceptsVenuePayment(clubAccepts: boolean, override: boolean | null): boolean {
+    return clubAccepts && (override ?? true);
+  }
+
+  private async allCartItemsAllowVenuePayment(
+    items: Array<{ itemId: string; itemType: CommerceItemType }>,
+  ): Promise<boolean> {
+    if (items.length === 0) return true;
+    const overrides = await this.venuePaymentOverridesByItem(this.prisma, items);
+    return items.every((item) => (overrides.get(`${item.itemType}:${item.itemId}`) ?? null) !== false);
+  }
+
+  private async venuePaymentOverridesByItem(
+    client: Prisma.TransactionClient | PrismaService,
+    items: Array<{ itemId: string; itemType: CommerceItemType }>,
+  ): Promise<Map<string, boolean | null>> {
+    const ticketTypeIds = items.filter((i) => i.itemType === 'TICKET').map((i) => i.itemId);
+    const productIds = items.filter((i) => i.itemType === 'PRODUCT').map((i) => i.itemId);
+    const promotionIds = items.filter((i) => i.itemType === 'PROMOTION').map((i) => i.itemId);
+    const [ticketTypes, products, promotions] = await Promise.all([
+      ticketTypeIds.length
+        ? client.ticketType.findMany({
+            where: { id: { in: ticketTypeIds } },
+            select: { id: true, venuePaymentOverride: true },
+          })
+        : Promise.resolve([]),
+      productIds.length
+        ? client.product.findMany({
+            where: { id: { in: productIds } },
+            select: { id: true, venuePaymentOverride: true },
+          })
+        : Promise.resolve([]),
+      promotionIds.length
+        ? client.promotion.findMany({
+            where: { id: { in: promotionIds } },
+            select: { id: true, venuePaymentOverride: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const map = new Map<string, boolean | null>();
+    for (const ticketType of ticketTypes) map.set(`TICKET:${ticketType.id}`, ticketType.venuePaymentOverride);
+    for (const product of products) map.set(`PRODUCT:${product.id}`, product.venuePaymentOverride);
+    for (const promotion of promotions) map.set(`PROMOTION:${promotion.id}`, promotion.venuePaymentOverride);
+    return map;
   }
 
   async checkout(user: AuthenticatedUser, input: CheckoutDto) {
@@ -410,6 +461,19 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
             'VENUE_PAYMENT_NOT_ACCEPTED',
             'Este negocio no acepta pago presencial en el local.',
           );
+        const overrides = await this.venuePaymentOverridesByItem(
+          tx,
+          resolved.map((item) => ({ itemId: item.id, itemType: item.type })),
+        );
+        const blockedItem = resolved.find(
+          (item) => overrides.get(`${item.type}:${item.id}`) === false,
+        );
+        if (blockedItem) {
+          throw conflict(
+            'VENUE_PAYMENT_NOT_ACCEPTED',
+            `"${blockedItem.name}" solo acepta pago por pasarela, no pago presencial.`,
+          );
+        }
       }
       if (total !== input.expectedTotalCents) {
         throw conflict(
@@ -2372,6 +2436,8 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     kind: CommerceItemType,
     rawCode: string,
     confirmUse: boolean,
+    items?: ValidateCodeItemDto[],
+    confirmPayment?: boolean,
   ) {
     await this.assertValidationPermission(user, clubId, kind);
     const code = rawCode.trim();
@@ -2379,7 +2445,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       throw badRequest('VALIDATION_CODE_REQUIRED', 'Ingresa un código válido.');
     }
     if (kind === 'PRODUCT') {
-      const delivery = await this.validateProductDelivery(user, clubId, code, confirmUse);
+      const delivery = await this.validateProductDelivery(
+        user,
+        clubId,
+        code,
+        confirmUse,
+        items,
+        confirmPayment,
+      );
       if (delivery) return delivery;
     }
     const signedResourceId = code.includes('.') ? this.untrustedSignedResourceId(code) : null;
@@ -2572,12 +2645,13 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const pendingVenuePayment =
+    let pendingVenuePayment =
       resource.order.paymentMethod === 'PAGO_PRESENCIAL' && resource.order.status === 'PENDING';
 
-    if (pendingVenuePayment && confirmUse) {
+    if (pendingVenuePayment && confirmPayment) {
       await this.assertVenuePaymentPermission(user, clubId);
       await this.confirmVenuePaymentForOrder(resource.order.id);
+      pendingVenuePayment = false;
     }
 
     if (confirmUse) {
@@ -2726,6 +2800,8 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     clubId: string,
     code: string,
     confirmUse: boolean,
+    requestedItems?: ValidateCodeItemDto[],
+    confirmPayment?: boolean,
   ) {
     const signedResourceId = code.includes('.') ? this.untrustedSignedResourceId(code) : null;
     const delivery = await this.prisma.productDelivery.findFirst({
@@ -2742,24 +2818,47 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     if (!delivery) return null;
 
     const accessItems = delivery.items.map((item) => ({
+      id: item.id,
       productId: item.productId,
       name: item.nameSnapshot || item.product.name,
       quantity: item.quantity,
+      deliveredQuantity: item.deliveredQuantity,
     }));
     const accessName = accessItems.map((item) => `${item.quantity} × ${item.name}`).join(' · ');
+    const anyPartiallyDelivered = delivery.items.some((item) => item.deliveredQuantity > 0);
     const attendeeImageUrl = await this.uploadsService.createReadableImageUrl(
       delivery.owner.profileImageUrl,
     );
+    let pendingVenuePayment =
+      delivery.order.paymentMethod === 'PAGO_PRESENCIAL' && delivery.order.status === 'PENDING';
     const response = (
-      overrides: Partial<{ isValid: boolean; statusLabel: string; title: string; message: string }>,
+      overrides: Partial<{
+        isValid: boolean;
+        statusLabel: string;
+        title: string;
+        message: string;
+        accessItems: typeof accessItems;
+      }>,
     ) => ({
       validation: {
         isValid: true,
-        statusLabel: confirmUse ? 'ENTREGADO CORRECTAMENTE' : 'LISTO PARA ENTREGAR',
-        title: confirmUse ? 'Productos entregados' : 'Entrega lista para confirmar',
-        message: confirmUse
-          ? 'La entrega se registró correctamente.'
-          : 'Confirma para entregar todos los productos de este QR.',
+        ...(pendingVenuePayment && !confirmUse
+          ? {
+              requiresVenuePayment: true,
+              amountDueCents: delivery.order.totalCents,
+              statusLabel: 'PAGO PENDIENTE EN EL LOCAL',
+              title: 'Cobra el pago presencial',
+              message: `Cobra S/ ${(delivery.order.totalCents / 100).toFixed(2)} y confirma para completar la entrega.`,
+            }
+          : {
+              statusLabel: confirmUse ? 'ENTREGADO CORRECTAMENTE' : 'LISTO PARA ENTREGAR',
+              title: confirmUse ? 'Productos entregados' : 'Entrega lista para confirmar',
+              message: confirmUse
+                ? 'La entrega se registró correctamente.'
+                : anyPartiallyDelivered
+                  ? 'Parte de este pedido ya fue entregado. Confirma para entregar el resto, o usa "Canjear por partes" para elegir cantidades.'
+                  : 'Confirma para entregar todos los productos de este QR, o usa "Canjear por partes" para elegir cantidades.',
+            }),
         attendeeName: delivery.owner.fullName,
         attendeeReference: `${delivery.owner.phoneCountryCode} ${delivery.owner.phoneNumber}`,
         attendeeImageUrl,
@@ -2806,16 +2905,68 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
+    if (pendingVenuePayment && confirmPayment) {
+      await this.assertVenuePaymentPermission(user, clubId);
+      await this.confirmVenuePaymentForOrder(delivery.orderId);
+      pendingVenuePayment = false;
+    }
+
     if (confirmUse) {
+      // Default (no explicit selection): confirm everything still pending, one
+      // target per item -- identical to the previous all-or-nothing behavior.
+      const targets =
+        requestedItems ??
+        delivery.items
+          .filter((item) => item.deliveredQuantity < item.quantity)
+          .map((item) => ({ id: item.id, quantity: item.quantity - item.deliveredQuantity }));
+
+      if (targets.length === 0) {
+        throw badRequest('VALIDATION_ITEMS_REQUIRED', 'Selecciona al menos un producto para canjear.');
+      }
+      const itemById = new Map(delivery.items.map((item) => [item.id, item]));
+      for (const target of targets) {
+        const item = itemById.get(target.id);
+        if (!item) {
+          throw badRequest('UNKNOWN_DELIVERY_ITEM', 'Ese producto no pertenece a este QR.');
+        }
+        const remaining = item.quantity - item.deliveredQuantity;
+        if (target.quantity < 1 || target.quantity > remaining) {
+          throw badRequest(
+            'ITEM_QUANTITY_EXCEEDS_REMAINING',
+            `Solo quedan ${remaining} × ${item.nameSnapshot || ''} por entregar.`.trim(),
+          );
+        }
+      }
+
       const usedAt = new Date();
       let redeemed = false;
+      let fullyDelivered = false;
       await this.prisma.$transaction(async (tx) => {
         await this.assertOrderAllowsRedemption(tx, delivery.orderId);
-        const result = await tx.productDelivery.updateMany({
-          where: { id: delivery.id, status: RedeemableStatus.AVAILABLE, usedAt: null },
-          data: { status: RedeemableStatus.USED, usedAt },
+        for (const target of targets) {
+          const item = itemById.get(target.id)!;
+          const result = await tx.productDeliveryItem.updateMany({
+            where: { id: item.id, deliveredQuantity: item.deliveredQuantity },
+            data: { deliveredQuantity: { increment: target.quantity } },
+          });
+          if (result.count !== 1) {
+            throw conflict('CODE_ALREADY_REDEEMED', 'El pedido fue entregado por otro trabajador.');
+          }
+        }
+        const refreshedItems = await tx.productDeliveryItem.findMany({
+          where: { productDeliveryId: delivery.id },
+          select: { quantity: true, deliveredQuantity: true },
         });
-        if (result.count !== 1) return;
+        fullyDelivered = refreshedItems.every((item) => item.deliveredQuantity >= item.quantity);
+        if (fullyDelivered) {
+          const result = await tx.productDelivery.updateMany({
+            where: { id: delivery.id, status: RedeemableStatus.AVAILABLE, usedAt: null },
+            data: { status: RedeemableStatus.USED, usedAt },
+          });
+          if (result.count !== 1) {
+            throw conflict('CODE_ALREADY_REDEEMED', 'El pedido fue entregado por otro trabajador.');
+          }
+        }
         redeemed = true;
         await tx.auditLogEntry.create({
           data: {
@@ -2826,7 +2977,8 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
             resourceId: delivery.id,
             metadata: {
               accessName,
-              accessItems,
+              accessItems: targets.map((target) => ({ id: target.id, quantity: target.quantity })),
+              fullyDelivered,
               ownerUserId: delivery.ownerUserId,
               orderId: delivery.orderId,
               validatedAt: usedAt.toISOString(),
@@ -2847,6 +2999,33 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       if (!redeemed) {
         throw conflict('CODE_ALREADY_REDEEMED', 'El pedido fue entregado por otro trabajador.');
       }
+
+      // The accessItems built before this confirm are now stale -- reflect
+      // what was just delivered so the caller doesn't have to re-scan to see it.
+      const updatedAccessItems = delivery.items.map((item) => {
+        const target = targets.find((t) => t.id === item.id);
+        return {
+          id: item.id,
+          productId: item.productId,
+          name: item.nameSnapshot || item.product.name,
+          quantity: item.quantity,
+          deliveredQuantity: item.deliveredQuantity + (target?.quantity ?? 0),
+        };
+      });
+
+      if (!fullyDelivered) {
+        const pending = updatedAccessItems
+          .filter((item) => item.deliveredQuantity < item.quantity)
+          .map((item) => `${item.quantity - item.deliveredQuantity} × ${item.name}`)
+          .join(' · ');
+        return response({
+          statusLabel: 'ENTREGA PARCIAL',
+          title: 'Entrega parcial registrada',
+          message: `Queda pendiente: ${pending}.`,
+          accessItems: updatedAccessItems,
+        });
+      }
+      return response({ accessItems: updatedAccessItems });
     }
     return response({});
   }
@@ -2856,6 +3035,8 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     clubId: string,
     rawCode: string,
     confirmUse: boolean,
+    items?: ValidateCodeItemDto[],
+    confirmPayment?: boolean,
   ) {
     const code = rawCode.trim();
     if (!code) {
@@ -2875,7 +3056,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
     });
     if (ticket) {
-      return this.validateCode(user, clubId, 'TICKET', code, confirmUse);
+      return this.validateCode(user, clubId, 'TICKET', code, confirmUse, items, confirmPayment);
     }
     const productDelivery = await this.prisma.productDelivery.findFirst({
       where: {
@@ -2889,7 +3070,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       select: { id: true },
     });
     if (productDelivery) {
-      return this.validateCode(user, clubId, 'PRODUCT', code, confirmUse);
+      return this.validateCode(user, clubId, 'PRODUCT', code, confirmUse, items, confirmPayment);
     }
     const consumable = await this.prisma.consumableRight.findFirst({
       where: {
@@ -2903,10 +3084,10 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       select: { sourceType: true },
     });
     if (consumable?.sourceType === CommerceItemType.PRODUCT) {
-      return this.validateCode(user, clubId, 'PRODUCT', code, confirmUse);
+      return this.validateCode(user, clubId, 'PRODUCT', code, confirmUse, items, confirmPayment);
     }
     if (consumable?.sourceType === CommerceItemType.PROMOTION) {
-      return this.validateCode(user, clubId, 'PROMOTION', code, confirmUse);
+      return this.validateCode(user, clubId, 'PROMOTION', code, confirmUse, items, confirmPayment);
     }
     await this.recordValidationAttempt(user, clubId, code, 'INVALID', null, null, 'NOT_FOUND');
     return this.invalidValidation('CÓDIGO NO ENCONTRADO', 'El código no pertenece a este local.');

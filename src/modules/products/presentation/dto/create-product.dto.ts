@@ -38,4 +38,13 @@ export class CreateProductDto {
   @IsInteger({ message: 'El stock debe ser un numero entero.' })
   @Min(0, { message: 'El stock no puede ser negativo.' })
   stockQuantity!: number;
+
+  @ApiPropertyOptional({
+    example: false,
+    description:
+      'null = hereda el flag de pago presencial del negocio; false fuerza solo pasarela para este producto.',
+  })
+  @IsBoolean({ message: 'venuePaymentOverride debe ser booleano.' })
+  @OptionalField({ nullable: true, type: 'boolean' })
+  venuePaymentOverride?: boolean | null;
 }

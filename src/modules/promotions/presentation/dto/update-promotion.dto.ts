@@ -15,4 +15,13 @@ export class UpdatePromotionDto extends PartialType(CreatePromotionDto, {
   @OptionalField()
   @IsBoolean()
   removeEndsAt?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Quita el override de pago presencial (vuelve a heredar el flag del negocio). No combinar con venuePaymentOverride.',
+    default: false,
+  })
+  @OptionalField()
+  @IsBoolean()
+  clearVenuePaymentOverride?: boolean;
 }

@@ -248,6 +248,9 @@ export class DeliveryItemDto {
   @ApiProperty({ type: 'integer' })
   quantity!: number;
 
+  @ApiProperty({ type: 'integer' })
+  deliveredQuantity!: number;
+
   @ApiProperty({ type: 'string' })
   productId!: string;
 

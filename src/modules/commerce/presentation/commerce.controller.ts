@@ -359,6 +359,8 @@ export class CommerceController {
       'TICKET',
       body.qrCode?.trim() || body.code,
       body.confirm ?? false,
+      body.items,
+      body.confirmPayment,
     );
   }
 
@@ -380,6 +382,8 @@ export class CommerceController {
       clubId,
       body.qrCode?.trim() || body.code,
       body.confirm ?? false,
+      body.items,
+      body.confirmPayment,
     );
   }
 
@@ -401,6 +405,8 @@ export class CommerceController {
       'PRODUCT',
       body.qrCode?.trim() || body.code,
       body.confirm ?? false,
+      body.items,
+      body.confirmPayment,
     );
   }
 
@@ -422,6 +428,8 @@ export class CommerceController {
       'PROMOTION',
       body.qrCode?.trim() || body.code,
       body.confirm ?? false,
+      body.items,
+      body.confirmPayment,
     );
   }
 
