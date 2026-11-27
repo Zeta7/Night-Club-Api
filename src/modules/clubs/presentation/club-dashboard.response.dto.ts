@@ -314,6 +314,12 @@ export class ClubDashboardTopProductDto {
 
   @ApiProperty({ type: 'string', nullable: true })
   imageUrl!: string | null;
+
+  @ApiProperty({ type: 'integer', description: 'Ingresos generados en los últimos 30 días.' })
+  revenueCents!: number;
+
+  @ApiProperty({ type: 'integer', description: 'Unidades vendidas en los últimos 30 días.' })
+  unitsSold!: number;
 }
 
 export class ClubDashboardTopPromotionDto {
@@ -337,6 +343,12 @@ export class ClubDashboardTopPromotionDto {
 
   @ApiProperty({ type: 'string', nullable: true })
   imageUrl!: string | null;
+
+  @ApiProperty({ type: 'integer', description: 'Ingresos generados en los últimos 30 días.' })
+  revenueCents!: number;
+
+  @ApiProperty({ type: 'integer', description: 'Unidades vendidas en los últimos 30 días.' })
+  unitsSold!: number;
 }
 
 export class ClubDashboardRecentActivityDto {

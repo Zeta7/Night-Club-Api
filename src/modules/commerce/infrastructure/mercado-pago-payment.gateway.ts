@@ -263,6 +263,12 @@ export class MercadoPagoPaymentGateway {
         body.fee_details?.find((fee) => fee?.type === 'application_fee')?.amount ??
           ('marketplace_fee' in body ? body.marketplace_fee : 0),
       ),
+      ...(() => {
+        const mercadoPagoFee = body.fee_details?.find(
+          (fee) => fee?.type === 'mercadopago_fee',
+        )?.amount;
+        return mercadoPagoFee == null ? {} : { gatewayFeeCents: moneyToCents(mercadoPagoFee) };
+      })(),
       refundedAmountCents: moneyToCents(body.transaction_amount_refunded ?? 0),
       payload: {
         id: String(body.id),

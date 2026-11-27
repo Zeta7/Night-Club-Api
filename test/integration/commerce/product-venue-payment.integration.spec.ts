@@ -8,6 +8,8 @@ import { UploadsService } from '@modules/uploads/application/uploads.service';
 import { SimulatedPaymentGateway } from '@modules/commerce/infrastructure/simulated-payment.gateway';
 import { CommerceService } from '@modules/commerce/application/commerce.service';
 import { LedgerService } from '@modules/wallets/application/ledger.service';
+import { MarketplaceFeeService } from '@modules/platform/application/marketplace-fee.service';
+import { AuditService } from '@modules/audit/application/audit.service';
 
 jest.setTimeout(180_000);
 
@@ -20,6 +22,7 @@ describe('Venue payment for product deliveries (pago presencial)', () => {
   const prisma = new PrismaService(config);
   const gateway = new SimulatedPaymentGateway();
   const ledger = new LedgerService(prisma, config);
+  const marketplaceFees = new MarketplaceFeeService(prisma, config, new AuditService(prisma));
   const uploads = {
     createReadableImageUrl: jest.fn(async () => null),
   } as unknown as UploadsService;
@@ -32,6 +35,8 @@ describe('Venue payment for product deliveries (pago presencial)', () => {
     ledger,
     undefined,
     undefined,
+    undefined,
+    marketplaceFees,
   );
   const suffix = randomUUID().slice(0, 8);
   let customerId: string;

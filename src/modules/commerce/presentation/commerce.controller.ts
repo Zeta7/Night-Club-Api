@@ -26,6 +26,8 @@ import { CommerceService } from '../application/commerce.service';
 import { AddCartItemDto } from './add-cart-item.dto';
 import { CheckoutDto } from './checkout.dto';
 import { ClubOrdersQueryDto } from './club-orders-query.dto';
+import { ClubSalesReportQueryDto } from './club-sales-report-query.dto';
+import { ClubSalesReportResponseDto } from './club-sales-report.response.dto';
 import {
   CartResponseDto,
   CheckoutResponseDto,
@@ -263,6 +265,23 @@ export class CommerceController {
     @Query() query: ClubOrdersQueryDto,
   ) {
     return this.service.exportClubOrders(user, clubId, query);
+  }
+
+  @ApiOperation({
+    summary: 'Reporte detallado de ventas de un local nocturno (WORKER, ADMIN, SUPER_ADMIN)',
+    description:
+      'Requiere ser administrador del club, SUPER_ADMIN o trabajador activo con el permiso VIEW_SALES. ' +
+      'Desglosa las ventas pagadas del rango por categoría, método de pago, productos/promociones/entradas ' +
+      'más vendidos, eventos con más ingresos y una serie diaria para graficar la evolución.',
+  })
+  @ApiResponse({ status: 200, type: ClubSalesReportResponseDto })
+  @Get('clubs/:clubId/orders/report')
+  clubSalesReport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clubId') clubId: string,
+    @Query() query: ClubSalesReportQueryDto,
+  ): Promise<ClubSalesReportResponseDto> {
+    return this.service.getClubSalesReport(user, clubId, query);
   }
 
   @ApiOperation({

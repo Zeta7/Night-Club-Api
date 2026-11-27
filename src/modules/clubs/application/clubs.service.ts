@@ -227,28 +227,68 @@ export class ClubsService {
       },
     });
 
-    const topProducts = await this.prisma.product.findMany({
+    const lowStockProducts = await this.prisma.product.findMany({
       where: {
         clubId: club.id,
         status: {
           in: [ProductStatus.ACTIVE, ProductStatus.OUT_OF_STOCK],
         },
+        stockQuantity: { lte: 5 },
       },
-      orderBy: [{ stockQuantity: 'desc' }, { updatedAt: 'desc' }],
-      take: 5,
+      orderBy: { stockQuantity: 'asc' },
+      take: 10,
     });
 
-    const topPromotions = await this.prisma.promotion.findMany({
-      where: {
-        clubId: club.id,
-        ...currentPromotionsWhere(now),
-      },
-      orderBy: [{ updatedAt: 'desc' }],
-      take: 5,
-      include: {
-        items: true,
-      },
-    });
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 86_400_000);
+    const topSellingItemsWhere = {
+      clubId: club.id,
+      order: { status: 'PAID' as const, paidAt: { gte: thirtyDaysAgo } },
+    };
+    const [topSellingProducts, topSellingPromotions] = await Promise.all([
+      this.prisma.orderItem.groupBy({
+        by: ['itemId'],
+        where: { ...topSellingItemsWhere, itemType: CommerceItemType.PRODUCT },
+        _sum: { totalCents: true, quantity: true },
+        orderBy: { _sum: { totalCents: 'desc' } },
+        take: 5,
+      }),
+      this.prisma.orderItem.groupBy({
+        by: ['itemId'],
+        where: { ...topSellingItemsWhere, itemType: CommerceItemType.PROMOTION },
+        _sum: { totalCents: true, quantity: true },
+        orderBy: { _sum: { totalCents: 'desc' } },
+        take: 5,
+      }),
+    ]);
+    const [topProductRecords, topPromotionRecords] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { id: { in: topSellingProducts.map((row) => row.itemId) } },
+      }),
+      this.prisma.promotion.findMany({
+        where: { id: { in: topSellingPromotions.map((row) => row.itemId) } },
+        include: { items: true },
+      }),
+    ]);
+    const productById = new Map(topProductRecords.map((product) => [product.id, product]));
+    const promotionById = new Map(
+      topPromotionRecords.map((promotion) => [promotion.id, promotion]),
+    );
+    const topProducts = topSellingProducts
+      .map((row) => {
+        const product = productById.get(row.itemId);
+        return product
+          ? { product, revenueCents: row._sum.totalCents ?? 0, unitsSold: row._sum.quantity ?? 0 }
+          : null;
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    const topPromotions = topSellingPromotions
+      .map((row) => {
+        const promotion = promotionById.get(row.itemId);
+        return promotion
+          ? { promotion, revenueCents: row._sum.totalCents ?? 0, unitsSold: row._sum.quantity ?? 0 }
+          : null;
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
     const capacityAggregate = await this.prisma.event.aggregate({
       where: { clubId: club.id },
@@ -328,16 +368,13 @@ export class ClubsService {
         : currentAmount > 0
           ? 100
           : 0;
-    const alerts = topProducts
-      .filter((product) => product.stockQuantity <= 5)
-      .map((product) => ({
-        type: product.stockQuantity <= 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
-        severity: product.stockQuantity <= 0 ? 'critical' : 'warning',
-        resourceId: product.id,
-        title:
-          product.stockQuantity <= 0 ? `${product.name} agotado` : `Stock bajo: ${product.name}`,
-        value: product.stockQuantity,
-      }));
+    const alerts = lowStockProducts.map((product) => ({
+      type: product.stockQuantity <= 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK',
+      severity: product.stockQuantity <= 0 ? 'critical' : 'warning',
+      resourceId: product.id,
+      title: product.stockQuantity <= 0 ? `${product.name} agotado` : `Stock bajo: ${product.name}`,
+      value: product.stockQuantity,
+    }));
 
     return {
       message: 'Dashboard admin obtenido correctamente.',
@@ -429,7 +466,7 @@ export class ClubsService {
           totalCents: item.totalCents,
         })),
       })),
-      topProducts: topProducts.map((product) => ({
+      topProducts: topProducts.map(({ product, revenueCents, unitsSold }) => ({
         id: product.id,
         name: product.name,
         stockQuantity: product.stockQuantity,
@@ -437,8 +474,10 @@ export class ClubsService {
         currency: product.currency,
         status: product.status,
         imageUrl: buildMediaUrl(product.imageUrl, this.config),
+        revenueCents,
+        unitsSold,
       })),
-      topPromotions: topPromotions.map((promotion) => ({
+      topPromotions: topPromotions.map(({ promotion, revenueCents, unitsSold }) => ({
         id: promotion.id,
         name: promotion.name,
         finalPrice: promotion.finalPriceCents / 100,
@@ -446,6 +485,8 @@ export class ClubsService {
         status: promotion.status,
         itemsCount: promotion.items.length,
         imageUrl: buildMediaUrl(promotion.imageUrl, this.config),
+        revenueCents,
+        unitsSold,
       })),
       recentActivity: recentActivity.map((entry) => ({
         id: entry.id,

@@ -1852,6 +1852,7 @@ model PaymentAttempt {
   customerFundedSnapshotCents Int?
   marketplaceFeeBps           Int?
   marketplaceFeeCents         Int?
+  gatewayFeeCents             Int?
   sellerExpectedNetCents      Int?
   feeSource                   MarketplaceFeeSource?
   refundedAmountCents         Int                   @default(0)

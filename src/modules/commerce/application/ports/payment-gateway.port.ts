@@ -51,6 +51,8 @@ export type VerifiedPaymentEvent = {
   currency?: string;
   sellerExternalId?: string;
   marketplaceFeeCents?: number;
+  /** The gateway's own processing commission (e.g. Mercado Pago's cut), separate from our marketplace fee. Undefined when the gateway doesn't report it. */
+  gatewayFeeCents?: number;
   refundedAmountCents?: number;
 };
 
@@ -78,7 +80,11 @@ export interface PaymentGateway {
     sellerExternalId?: string,
   ): Promise<VerifiedPaymentEvent | null>;
   verifyPaymentToken?(token: string): Promise<VerifiedPaymentEvent>;
-  createSimulatedEvent?(externalPaymentId: string, outcome: PaymentOutcome): VerifiedPaymentEvent;
+  createSimulatedEvent?(
+    externalPaymentId: string,
+    outcome: PaymentOutcome,
+    options?: { gatewayFeeCents?: number },
+  ): VerifiedPaymentEvent;
 }
 
 export interface RefundGateway {

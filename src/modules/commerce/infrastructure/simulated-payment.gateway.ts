@@ -20,7 +20,11 @@ export class SimulatedPaymentGateway implements PaymentGateway {
     };
   }
 
-  createSimulatedEvent(externalPaymentId: string, outcome: PaymentOutcome): VerifiedPaymentEvent {
+  createSimulatedEvent(
+    externalPaymentId: string,
+    outcome: PaymentOutcome,
+    options?: { gatewayFeeCents?: number },
+  ): VerifiedPaymentEvent {
     return {
       provider: this.provider,
       providerEventId: `sim_evt_${randomUUID()}`,
@@ -28,6 +32,7 @@ export class SimulatedPaymentGateway implements PaymentGateway {
       outcome,
       failureCode: outcome === 'REJECTED' ? 'SIMULATED_REJECTION' : undefined,
       failureMessage: outcome === 'REJECTED' ? 'El pago fue rechazado por el simulador.' : undefined,
+      ...(options?.gatewayFeeCents == null ? {} : { gatewayFeeCents: options.gatewayFeeCents }),
       payload: { simulator: true, outcome },
     };
   }

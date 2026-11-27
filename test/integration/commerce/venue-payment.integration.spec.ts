@@ -9,6 +9,8 @@ import { UploadsService } from '@modules/uploads/application/uploads.service';
 import { SimulatedPaymentGateway } from '@modules/commerce/infrastructure/simulated-payment.gateway';
 import { CommerceService } from '@modules/commerce/application/commerce.service';
 import { LedgerService } from '@modules/wallets/application/ledger.service';
+import { MarketplaceFeeService } from '@modules/platform/application/marketplace-fee.service';
+import { AuditService } from '@modules/audit/application/audit.service';
 
 jest.setTimeout(180_000);
 
@@ -17,6 +19,7 @@ describe('Venue payment (pago presencial)', () => {
   const prisma = new PrismaService(config);
   const gateway = new SimulatedPaymentGateway();
   const ledger = new LedgerService(prisma, config);
+  const marketplaceFees = new MarketplaceFeeService(prisma, config, new AuditService(prisma));
   const uploads = {
     createReadableImageUrl: jest.fn(async () => null),
   } as unknown as UploadsService;
@@ -29,6 +32,8 @@ describe('Venue payment (pago presencial)', () => {
     ledger,
     undefined,
     undefined,
+    undefined,
+    marketplaceFees,
   );
   const suffix = randomUUID().slice(0, 8);
   let customerId: string;
@@ -264,6 +269,15 @@ describe('Venue payment (pago presencial)', () => {
     expect(stillAvailable.redemptionCount).toBe(0);
     const paidOrder = await prisma.order.findUniqueOrThrow({ where: { id: checkout.orderId } });
     expect(paidOrder.status).toBe('PAID');
+
+    // Regression: PAGO_PRESENCIAL used to never snapshot Beerry's commission
+    // on the PaymentAttempt (it was only resolved for BEERRY_WALLET/Mercado
+    // Pago), so a presencial sale always reported S/0 of Beerry commission.
+    const approvedAttempt = await prisma.paymentAttempt.findFirstOrThrow({
+      where: { orderId: checkout.orderId, status: 'APPROVED' },
+    });
+    expect(approvedAttempt.marketplaceFeeCents).not.toBeNull();
+    expect(approvedAttempt.feeSource).not.toBeNull();
 
     const redeemed = await service.validateCode(
       doorWorker(),

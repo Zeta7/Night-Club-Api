@@ -61,6 +61,8 @@ import { LedgerService } from '../../wallets/application/ledger.service';
 import { AddCartItemDto } from '../presentation/add-cart-item.dto';
 import { CheckoutDto } from '../presentation/checkout.dto';
 import { ClubOrdersQueryDto } from '../presentation/club-orders-query.dto';
+import { ClubSalesReportQueryDto } from '../presentation/club-sales-report-query.dto';
+import type { ClubSalesReportResponseDto } from '../presentation/club-sales-report.response.dto';
 import { UpdateProductDeliveryDto } from '../presentation/update-product-delivery.dto';
 import { ValidateCodeItemDto } from '../presentation/validate-code.dto';
 import { readEventSnapshot } from './order-snapshot';
@@ -563,19 +565,23 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           });
         }
       }
-      const walletFee =
-        requestedPaymentMethod === 'BEERRY_WALLET'
+      // Mercado Pago has its own fee resolution+verification path (see the
+      // checkout flow below); BEERRY_WALLET and PAGO_PRESENCIAL never touch
+      // an external gateway, so Beerry's own marketplace fee is resolved and
+      // snapshotted here instead, at creation time.
+      const feeSnapshot =
+        requestedPaymentMethod === 'BEERRY_WALLET' || requestedPaymentMethod === 'PAGO_PRESENCIAL'
           ? await this.requiredMarketplaceFees().resolve(order.clubId, total)
           : null;
       const attempt = await tx.paymentAttempt.create({
         data: {
           orderId: order.id,
-          ...(walletFee
+          ...(feeSnapshot
             ? {
-                marketplaceFeeBps: walletFee.marketplaceFeeBps,
-                marketplaceFeeCents: walletFee.marketplaceFeeCents,
-                sellerExpectedNetCents: walletFee.sellerExpectedNetCents,
-                feeSource: walletFee.feeSource,
+                marketplaceFeeBps: feeSnapshot.marketplaceFeeBps,
+                marketplaceFeeCents: feeSnapshot.marketplaceFeeCents,
+                sellerExpectedNetCents: feeSnapshot.sellerExpectedNetCents,
+                feeSource: feeSnapshot.feeSource,
               }
             : {}),
           provider:
@@ -1447,6 +1453,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           data: {
             status: 'APPROVED',
             approvedAt: paidAt,
+            ...(event.gatewayFeeCents == null ? {} : { gatewayFeeCents: event.gatewayFeeCents }),
             ...(event.provider === 'mercado_pago' && /^\d+$/.test(String(event.payload?.id ?? ''))
               ? {
                   providerData: {
@@ -3521,6 +3528,8 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         provider: 'pago_presencial',
         amountCents: order.totalCents,
         currency: attempt.currency,
+        marketplaceFeeBps: attempt.marketplaceFeeBps ?? undefined,
+        marketplaceFeeCents: attempt.marketplaceFeeCents ?? undefined,
       });
       await this.referrals?.createRewardForPaidOrder(tx, orderId);
     });
@@ -3674,6 +3683,195 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       ]),
     ];
     return `\uFEFF${rows.map((row) => row.map(csv).join(',')).join('\r\n')}`;
+  }
+
+  async getClubSalesReport(
+    user: AuthenticatedUser,
+    clubId: string,
+    query: ClubSalesReportQueryDto,
+  ): Promise<ClubSalesReportResponseDto> {
+    await this.assertClubPermission(user, clubId, WorkerPermission.VIEW_SALES);
+    const to = query.to ? new Date(query.to) : new Date();
+    const from = query.from ? new Date(query.from) : new Date(to.getTime() - 30 * 86_400_000);
+    const report = await this.buildClubSalesReport(clubId, from, to);
+    return { ...report, summary: { ...report.summary, from, to } };
+  }
+
+  private async buildClubSalesReport(
+    clubId: string,
+    from: Date,
+    to: Date,
+  ): Promise<Omit<ClubSalesReportResponseDto, 'summary'> & { summary: Omit<ClubSalesReportResponseDto['summary'], 'from' | 'to'> }> {
+    const paidOrderWhere: Prisma.OrderWhereInput = {
+      clubId,
+      status: 'PAID',
+      paidAt: { gte: from, lte: to },
+    };
+
+    const [summaryAggregate, byPaymentMethodRows, byCategory, topItemsByType, topEventsGrouped, dailyRows] =
+      await Promise.all([
+        this.prisma.order.aggregate({
+          where: paidOrderWhere,
+          _sum: { totalCents: true },
+          _count: true,
+        }),
+        // A plain groupBy can't join PaymentAttempt, so this aggregates both
+        // the order total and the fee snapshot of its one APPROVED attempt
+        // (Beerry's own commission + the gateway's, when it reports one) in
+        // a single pass, grouped by payment method.
+        this.prisma.$queryRaw<
+          Array<{
+            paymentMethod: string;
+            revenueCents: bigint;
+            orderCount: bigint;
+            marketplaceFeeCents: bigint;
+            gatewayFeeCents: bigint;
+          }>
+        >(
+          Prisma.sql`
+            SELECT o."paymentMethod",
+                   SUM(o."totalCents")::bigint AS "revenueCents",
+                   COUNT(DISTINCT o.id)::bigint AS "orderCount",
+                   COALESCE(SUM(pa."marketplaceFeeCents"), 0)::bigint AS "marketplaceFeeCents",
+                   COALESCE(SUM(pa."gatewayFeeCents"), 0)::bigint AS "gatewayFeeCents"
+            FROM "Order" o
+            LEFT JOIN "PaymentAttempt" pa ON pa."orderId" = o.id AND pa.status = 'APPROVED'
+            WHERE o."clubId" = ${clubId}
+              AND o.status = 'PAID'
+              AND o."paidAt" >= ${from}
+              AND o."paidAt" <= ${to}
+            GROUP BY o."paymentMethod"
+          `,
+        ),
+        this.prisma.orderItem.groupBy({
+          by: ['itemType'],
+          where: { clubId, order: paidOrderWhere },
+          _sum: { totalCents: true, quantity: true },
+          _count: true,
+        }),
+        Promise.all([
+          this.prisma.orderItem.groupBy({
+            by: ['itemId', 'nameSnapshot'],
+            where: { clubId, itemType: CommerceItemType.PRODUCT, order: paidOrderWhere },
+            _sum: { totalCents: true, quantity: true },
+            orderBy: { _sum: { totalCents: 'desc' } },
+            take: 10,
+          }),
+          this.prisma.orderItem.groupBy({
+            by: ['itemId', 'nameSnapshot'],
+            where: { clubId, itemType: CommerceItemType.PROMOTION, order: paidOrderWhere },
+            _sum: { totalCents: true, quantity: true },
+            orderBy: { _sum: { totalCents: 'desc' } },
+            take: 10,
+          }),
+          this.prisma.orderItem.groupBy({
+            by: ['itemId', 'nameSnapshot'],
+            where: { clubId, itemType: CommerceItemType.TICKET, order: paidOrderWhere },
+            _sum: { totalCents: true, quantity: true },
+            orderBy: { _sum: { totalCents: 'desc' } },
+            take: 10,
+          }),
+        ]),
+        this.prisma.orderItem.groupBy({
+          by: ['eventId'],
+          where: { clubId, eventId: { not: null }, order: paidOrderWhere },
+          _sum: { totalCents: true, quantity: true },
+          orderBy: { _sum: { totalCents: 'desc' } },
+          take: 10,
+        }),
+        this.prisma.$queryRaw<Array<{ day: Date; revenueCents: bigint; orderCount: bigint }>>(
+          Prisma.sql`
+            SELECT date_trunc('day', "paidAt") AS day,
+                   SUM("totalCents")::bigint AS "revenueCents",
+                   COUNT(*)::bigint AS "orderCount"
+            FROM "Order"
+            WHERE "clubId" = ${clubId}
+              AND "status" = 'PAID'
+              AND "paidAt" >= ${from}
+              AND "paidAt" <= ${to}
+            GROUP BY day
+            ORDER BY day ASC
+          `,
+        ),
+      ]);
+
+    const [topProductsRaw, topPromotionsRaw, topTicketTypesRaw] = topItemsByType;
+    const eventIds = topEventsGrouped
+      .map((row) => row.eventId)
+      .filter((id): id is string => id !== null);
+    const events = eventIds.length
+      ? await this.prisma.event.findMany({
+          where: { id: { in: eventIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const eventNameById = new Map(events.map((event) => [event.id, event.name]));
+
+    const totalRevenueCents = summaryAggregate._sum.totalCents ?? 0;
+    const totalOrders = summaryAggregate._count;
+    const toTopItemDto = (row: { itemId: string; nameSnapshot: string; _sum: { totalCents: number | null; quantity: number | null } }) => ({
+      itemId: row.itemId,
+      name: row.nameSnapshot,
+      revenueCents: row._sum.totalCents ?? 0,
+      unitsSold: row._sum.quantity ?? 0,
+    });
+
+    const byPaymentMethod = byPaymentMethodRows.map((row) => {
+      const revenueCents = Number(row.revenueCents);
+      const marketplaceFeeCents = Number(row.marketplaceFeeCents);
+      const gatewayFeeCents = Number(row.gatewayFeeCents);
+      return {
+        paymentMethod: row.paymentMethod as OrderPaymentMethod,
+        revenueCents,
+        orderCount: Number(row.orderCount),
+        marketplaceFeeCents,
+        gatewayFeeCents,
+        netRevenueCents: revenueCents - marketplaceFeeCents - gatewayFeeCents,
+      };
+    });
+    const beerryCommissionCents = byPaymentMethod.reduce(
+      (sum, row) => sum + row.marketplaceFeeCents,
+      0,
+    );
+    const gatewayCommissionCents = byPaymentMethod.reduce(
+      (sum, row) => sum + row.gatewayFeeCents,
+      0,
+    );
+
+    return {
+      summary: {
+        totalRevenueCents,
+        totalOrders,
+        averageOrderValueCents: totalOrders > 0 ? Math.round(totalRevenueCents / totalOrders) : 0,
+        beerryCommissionCents,
+        gatewayCommissionCents,
+        netRevenueCents: totalRevenueCents - beerryCommissionCents - gatewayCommissionCents,
+        currency: 'PEN',
+      },
+      byCategory: byCategory.map((row) => ({
+        itemType: row.itemType,
+        revenueCents: row._sum.totalCents ?? 0,
+        unitsSold: row._sum.quantity ?? 0,
+        orderCount: row._count,
+      })),
+      byPaymentMethod,
+      topProducts: topProductsRaw.map(toTopItemDto),
+      topPromotions: topPromotionsRaw.map(toTopItemDto),
+      topTicketTypes: topTicketTypesRaw.map(toTopItemDto),
+      topEvents: topEventsGrouped
+        .filter((row): row is typeof row & { eventId: string } => row.eventId !== null)
+        .map((row) => ({
+          eventId: row.eventId,
+          name: eventNameById.get(row.eventId) ?? 'Evento eliminado',
+          revenueCents: row._sum.totalCents ?? 0,
+          unitsSold: row._sum.quantity ?? 0,
+        })),
+      dailySeries: dailyRows.map((row) => ({
+        date: row.day.toISOString().slice(0, 10),
+        revenueCents: Number(row.revenueCents),
+        orderCount: Number(row.orderCount),
+      })),
+    };
   }
 
   async requestOrderRefund(
