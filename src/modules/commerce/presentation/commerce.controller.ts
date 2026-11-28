@@ -25,6 +25,8 @@ import { AccessTokenGuard } from '../../identity/presentation/guards/access-toke
 import { CommerceService } from '../application/commerce.service';
 import { AddCartItemDto } from './add-cart-item.dto';
 import { CheckoutDto } from './checkout.dto';
+import { ClubActivityQueryDto } from './club-activity-query.dto';
+import { ClubActivityPageDto } from './club-activity.response.dto';
 import { ClubOrdersQueryDto } from './club-orders-query.dto';
 import { ClubSalesReportQueryDto } from './club-sales-report-query.dto';
 import { ClubSalesReportResponseDto } from './club-sales-report.response.dto';
@@ -285,6 +287,23 @@ export class CommerceController {
   }
 
   @ApiOperation({
+    summary: 'Listar la actividad de un local (WORKER, ADMIN, SUPER_ADMIN)',
+    description:
+      'Requiere ser administrador del club, SUPER_ADMIN o trabajador activo del club. ' +
+      'Los administradores y SUPER_ADMIN ven toda la actividad del club (incluida la de cada ' +
+      'trabajador); un trabajador activo que no es administrador solo ve sus propias acciones.',
+  })
+  @ApiResponse({ status: 200, type: ClubActivityPageDto })
+  @Get('clubs/:clubId/activity')
+  clubActivity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('clubId') clubId: string,
+    @Query() query: ClubActivityQueryDto,
+  ): Promise<ClubActivityPageDto> {
+    return this.service.getClubActivity(user, clubId, query);
+  }
+
+  @ApiOperation({
     summary: 'Obtener el detalle de una orden de un local nocturno (WORKER, ADMIN, SUPER_ADMIN)',
     description:
       'Requiere ser administrador del club, SUPER_ADMIN o trabajador activo con el permiso VIEW_SALES.',
@@ -495,5 +514,20 @@ export class CommerceController {
     @Query('clubId') clubId: string,
   ): Promise<RedemptionAuditResponseDto> {
     return this.service.listValidationLogs(user, clubId);
+  }
+
+  @ApiOperation({
+    summary: 'Listar mi propia actividad (CUSTOMER, WORKER, ADMIN, SUPER_ADMIN)',
+    description:
+      'Siempre acotado al usuario autenticado, sin importar su rol: muestra solo sus propias ' +
+      'acciones registradas (p. ej. sus compras).',
+  })
+  @ApiResponse({ status: 200, type: ClubActivityPageDto })
+  @Get('me/activity')
+  myActivity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ClubActivityQueryDto,
+  ): Promise<ClubActivityPageDto> {
+    return this.service.listMyActivity(user, query);
   }
 }

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  AuditSeverity,
   ClubStatus,
   ClubWorkerStatus,
   CommerceItemType,
@@ -52,6 +53,7 @@ import {
   eventAllowsRedemption,
   eventAllowsSales,
 } from '../../events/application/event-availability';
+import { AuditService } from '../../audit/application/audit.service';
 import { AuthenticatedUser } from '../../identity/presentation/current-user';
 import { NotificationService } from '../../notification/application/notification.service';
 import { MarketplaceFeeService } from '../../platform/application/marketplace-fee.service';
@@ -60,6 +62,8 @@ import { UploadsService } from '../../uploads/application/uploads.service';
 import { LedgerService } from '../../wallets/application/ledger.service';
 import { AddCartItemDto } from '../presentation/add-cart-item.dto';
 import { CheckoutDto } from '../presentation/checkout.dto';
+import { ClubActivityQueryDto } from '../presentation/club-activity-query.dto';
+import type { ClubActivityPageDto } from '../presentation/club-activity.response.dto';
 import { ClubOrdersQueryDto } from '../presentation/club-orders-query.dto';
 import { ClubSalesReportQueryDto } from '../presentation/club-sales-report-query.dto';
 import type { ClubSalesReportResponseDto } from '../presentation/club-sales-report.response.dto';
@@ -107,6 +111,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     private readonly configuredWalletTopUpGateway?: PaymentGateway,
     @Optional() private readonly marketplaceFees?: MarketplaceFeeService,
     @Optional() @Inject(REFUND_GATEWAY) private readonly refundGateway?: RefundGateway,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   onModuleInit() {
@@ -599,6 +604,18 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           expiresAt: reservationExpiresAt,
         },
       });
+      await this.audit?.record(
+        {
+          actorUserId: user.id,
+          actorRole: user.role,
+          clubId: order.clubId,
+          action: 'CREATE_ORDER',
+          resourceType: 'ORDER',
+          resourceId: order.id,
+          metadata: { paymentMethod: requestedPaymentMethod, totalCents: total },
+        },
+        tx,
+      );
       return {
         order,
         attempt,
@@ -2437,6 +2454,11 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     return this.marketplaceFees;
   }
 
+  private requiredAudit() {
+    if (!this.audit) throw new Error('AUDIT_SERVICE_NOT_AVAILABLE');
+    return this.audit;
+  }
+
   async validateCode(
     user: AuthenticatedUser,
     clubId: string,
@@ -3130,6 +3152,57 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           createdAt: log.createdAt,
         };
       }),
+    };
+  }
+
+  async getClubActivity(
+    user: AuthenticatedUser,
+    clubId: string,
+    query: ClubActivityQueryDto,
+  ): Promise<ClubActivityPageDto> {
+    const canViewAll = await this.canViewAllClubAudit(user, clubId);
+    const result = await this.requiredAudit().search({
+      ...query,
+      clubId,
+      ...(canViewAll ? {} : { actorUserId: user.id }),
+    });
+    return {
+      items: result.items.map((entry) => this.toActivityEntryDto(entry)),
+      pagination: result.pagination,
+    };
+  }
+
+  async listMyActivity(
+    user: AuthenticatedUser,
+    query: ClubActivityQueryDto,
+  ): Promise<ClubActivityPageDto> {
+    const result = await this.requiredAudit().search({ ...query, actorUserId: user.id });
+    return {
+      items: result.items.map((entry) => this.toActivityEntryDto(entry)),
+      pagination: result.pagination,
+    };
+  }
+
+  private toActivityEntryDto(entry: {
+    id: string;
+    actorUserId: string;
+    actor: { fullName: string; role: UserRole };
+    action: string;
+    resourceType: string;
+    resourceId: string;
+    severity: AuditSeverity;
+    createdAt: Date;
+  }) {
+    return {
+      id: entry.id,
+      actorUserId: entry.actorUserId,
+      actorName: entry.actor.fullName,
+      actorRole: entry.actor.role,
+      action: entry.action,
+      resourceType: entry.resourceType,
+      resourceId: entry.resourceId,
+      severity: entry.severity,
+      createdAt: entry.createdAt,
     };
   }
 

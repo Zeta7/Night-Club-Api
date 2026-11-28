@@ -21,6 +21,7 @@ import { PaymentsModule } from '../payments/payments.module';
 import { PlatformModule } from '../platform/platform.module';
 import { MercadoPagoPaymentGateway } from './infrastructure/mercado-pago-payment.gateway';
 import { MercadoPagoPaymentsController } from './presentation/mercado-pago-payments.controller';
+import { AuditModule } from '../audit/audit.module';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { MercadoPagoPaymentsController } from './presentation/mercado-pago-payme
     ReferralsModule,
     PaymentsModule,
     PlatformModule,
+    AuditModule,
   ],
   controllers: [CommerceController, MercadoPagoPaymentsController, EventResolutionController],
   providers: [

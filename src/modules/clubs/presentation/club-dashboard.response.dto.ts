@@ -351,26 +351,6 @@ export class ClubDashboardTopPromotionDto {
   unitsSold!: number;
 }
 
-export class ClubDashboardRecentActivityDto {
-  @ApiProperty({ type: 'string' })
-  id!: string;
-
-  @ApiProperty({ type: 'string' })
-  actorName!: string;
-
-  @ApiProperty({ type: 'string' })
-  action!: string;
-
-  @ApiProperty({ type: 'string' })
-  resourceType!: string;
-
-  @ApiProperty({ type: 'string' })
-  resourceId!: string;
-
-  @ApiProperty({ type: 'string', format: 'date-time' })
-  createdAt!: Date;
-}
-
 export class ClubDashboardResponseDto {
   @ApiProperty({ type: 'string' })
   message!: string;
@@ -413,7 +393,4 @@ export class ClubDashboardResponseDto {
 
   @ApiProperty({ type: () => [ClubDashboardTopPromotionDto] })
   topPromotions!: ClubDashboardTopPromotionDto[];
-
-  @ApiProperty({ type: () => [ClubDashboardRecentActivityDto] })
-  recentActivity!: ClubDashboardRecentActivityDto[];
 }

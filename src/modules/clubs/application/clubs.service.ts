@@ -173,7 +173,6 @@ export class ClubsService {
         latestSales: [],
         topProducts: [],
         topPromotions: [],
-        recentActivity: [],
         emptyState: {
           title: 'Aun no tienes una discoteca',
           text: 'Para comenzar a gestionar eventos, vender entradas y ver tus estadisticas, primero debes registrar tu discoteca o club en POINT.',
@@ -324,7 +323,7 @@ export class ClubsService {
     const todayStart = new Date();
     todayStart.setHours(0, 0, 0, 0);
     const previousStart = new Date(todayStart.getTime() - 86_400_000);
-    const [paidSales, previousSales, validatedQr, customers, latestSales, recentActivity] =
+    const [paidSales, previousSales, validatedQr, customers, latestSales] =
       await Promise.all([
         this.prisma.order.aggregate({
           where: { clubId: club.id, status: 'PAID', paidAt: { gte: todayStart } },
@@ -350,12 +349,6 @@ export class ClubsService {
             items: { orderBy: { createdAt: 'asc' } },
             paymentAttempts: { orderBy: { createdAt: 'desc' }, take: 1 },
           },
-          orderBy: { createdAt: 'desc' },
-          take: 10,
-        }),
-        this.prisma.auditLogEntry.findMany({
-          where: { clubId: club.id },
-          include: { actor: { select: { fullName: true } } },
           orderBy: { createdAt: 'desc' },
           take: 10,
         }),
@@ -487,14 +480,6 @@ export class ClubsService {
         imageUrl: buildMediaUrl(promotion.imageUrl, this.config),
         revenueCents,
         unitsSold,
-      })),
-      recentActivity: recentActivity.map((entry) => ({
-        id: entry.id,
-        actorName: entry.actor.fullName,
-        action: entry.action,
-        resourceType: entry.resourceType,
-        resourceId: entry.resourceId,
-        createdAt: entry.createdAt,
       })),
     };
   }
