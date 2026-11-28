@@ -283,6 +283,25 @@ export class PlatformService {
     return parseSettings(settings?.settingsJson ?? '{}');
   }
 
+  /**
+   * Nunca bloquea por defecto: cualquier campo ausente o mal formado cae en
+   * valores que nunca disparan la pantalla de actualización obligatoria en
+   * el cliente, hasta que un super admin configure esto a propósito.
+   */
+  async getAppVersionInfo(platform: 'android' | 'ios') {
+    const settings = await this.getSettings();
+    const appVersion = toSettingsRecord(settings.appVersion);
+    const platformSettings = toSettingsRecord(appVersion?.[platform]);
+    const minSupportedVersion = platformSettings?.minSupportedVersion;
+    const latestVersion = platformSettings?.latestVersion;
+    const storeUrl = platformSettings?.storeUrl;
+    return {
+      minSupportedVersion: typeof minSupportedVersion === 'string' ? minSupportedVersion : '0.0.0',
+      latestVersion: typeof latestVersion === 'string' ? latestVersion : '0.0.0',
+      storeUrl: typeof storeUrl === 'string' && storeUrl.length > 0 ? storeUrl : null,
+    };
+  }
+
   private validateFeaturedCampaignSettings(settings: Record<string, unknown>) {
     const advertisingSettings =
       toSettingsRecord(settings.advertisingSettings) ??
