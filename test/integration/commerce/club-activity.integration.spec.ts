@@ -232,6 +232,7 @@ describe('Club activity (audit feed)', () => {
     const entry = page.items.find((item) => item.resourceId === checkout.orderId);
     expect(entry).toBeDefined();
     expect(entry?.actorUserId).toBe(customerId);
+    expect(entry?.metadata).toMatchObject({ paymentMethod: 'PAGO_PRESENCIAL' });
   });
 
   it("lets a customer list only their own activity via 'me/activity'", async () => {

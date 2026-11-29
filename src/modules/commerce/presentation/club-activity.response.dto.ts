@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { AuditSeverity, UserRole } from '@prisma/client';
+import { AuditSeverity, Prisma, UserRole } from '@prisma/client';
 
 export class ClubActivityEntryDto {
   @ApiProperty({ type: 'string' })
@@ -25,6 +25,15 @@ export class ClubActivityEntryDto {
 
   @ApiProperty({ enum: AuditSeverity, enumName: 'AuditSeverity' })
   severity!: AuditSeverity;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: { allOf: [{ $ref: '#/components/schemas/JsonValue' }], nullable: true },
+    nullable: true,
+    description:
+      'Detalles propios de la acción (p. ej. { enabled: true } o { previousStatus, newStatus }), usados para construir un texto descriptivo en el cliente.',
+  })
+  metadata?: Prisma.JsonObject | null;
 
   @ApiProperty({ type: 'string', format: 'date-time' })
   createdAt!: Date;

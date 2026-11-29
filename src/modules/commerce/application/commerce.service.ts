@@ -3191,6 +3191,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     resourceType: string;
     resourceId: string;
     severity: AuditSeverity;
+    metadata?: Prisma.JsonValue | null;
     createdAt: Date;
   }) {
     return {
@@ -3202,6 +3203,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       resourceType: entry.resourceType,
       resourceId: entry.resourceId,
       severity: entry.severity,
+      metadata: (entry.metadata as Prisma.JsonObject | null) ?? null,
       createdAt: entry.createdAt,
     };
   }
