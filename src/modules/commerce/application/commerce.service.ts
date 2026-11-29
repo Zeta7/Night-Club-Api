@@ -192,7 +192,11 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     const club = cart?.clubId
       ? await this.prisma.club.findUnique({
           where: { id: cart.clubId },
-          select: { acceptsWalletPayments: true, acceptsVenuePayment: true },
+          select: {
+            acceptsWalletPayments: true,
+            acceptsVenuePayment: true,
+            sellerConnections: { where: mercadoPagoReadyRelation().some, select: { id: true } },
+          },
         })
       : null;
     const acceptsVenuePayment =
@@ -201,6 +205,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     return {
       acceptsWallet: club?.acceptsWalletPayments ?? false,
       acceptsVenuePayment,
+      acceptsMercadoPago: Boolean(club?.sellerConnections.length),
     };
   }
 
@@ -983,7 +988,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
         : globalAvailable;
       const paymentsReady =
         this.paymentGateway.provider !== 'mercado_pago' ||
-        Boolean(source?.club.sellerConnections.length);
+        Boolean(source?.club.sellerConnections.length) ||
+        Boolean(
+          source &&
+            this.effectiveAcceptsVenuePayment(
+              source.club.acceptsVenuePayment,
+              source.venuePaymentOverride,
+            ),
+        );
       const eventAllowsPurchase =
         !source?.eventId || Boolean(source.event && eventAllowsSales(source.event, now));
       const available = Boolean(
@@ -1043,7 +1055,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       );
       const paymentsReady =
         this.paymentGateway.provider !== 'mercado_pago' ||
-        Boolean(source?.club.sellerConnections.length);
+        Boolean(source?.club.sellerConnections.length) ||
+        Boolean(
+          source &&
+            this.effectiveAcceptsVenuePayment(
+              source.club.acceptsVenuePayment,
+              source.venuePaymentOverride,
+            ),
+        );
       const available = Boolean(
         source &&
         paymentsReady &&
@@ -1081,7 +1100,14 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
     const now = new Date();
     const paymentsReady =
       this.paymentGateway.provider !== 'mercado_pago' ||
-      Boolean(source?.club.sellerConnections.length);
+      Boolean(source?.club.sellerConnections.length) ||
+      Boolean(
+        source &&
+          this.effectiveAcceptsVenuePayment(
+            source.club.acceptsVenuePayment,
+            source.venuePaymentOverride,
+          ),
+      );
     const eventAllowsPurchase =
       !source?.eventId || Boolean(source.event && eventAllowsSales(source.event, now));
     const available = Boolean(

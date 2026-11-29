@@ -48,6 +48,12 @@ export class PaymentOptionsResponseDto {
 
   @ApiProperty({ type: 'boolean' })
   acceptsVenuePayment!: boolean;
+
+  @ApiProperty({
+    type: 'boolean',
+    description: 'Si el negocio tiene una conexión de Mercado Pago activa y lista para cobrar.',
+  })
+  acceptsMercadoPago!: boolean;
 }
 
 export class CartItemDto {
