@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- 2026-11-29 — Pago presencial: el ítem comprado ya se quita del carrito al
+  reservar. A diferencia de Mercado Pago/billetera, `PAGO_PRESENCIAL` nunca
+  pasaba por el evento de aprobación de pago (no hay pasarela externa que lo
+  dispare), así que el paso que vacía el carrito tras una compra aprobada
+  (`clearCartForOrder`, extraído de `processPaymentEvent`) nunca se ejecutaba
+  para este método — el producto/entrada seguía apareciendo en "Mi carrito"
+  aunque la compra ya estuviera reservada. Ahora `checkout()` lo invoca
+  también justo después de emitir el ticket/QR. Verificado con
+  `test/integration/commerce/venue-payment.integration.spec.ts` (nuevo caso)
+  y el resto de la suite de `commerce` (69/69 en verde).
 - 2026-11-24 — Pago presencial (pago en el local): nuevo método de checkout
   `PAGO_PRESENCIAL`, habilitado por club vía `acceptsVenuePayment` (toggle
   análogo a `acceptsWalletPayments`, mismas rutas en

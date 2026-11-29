@@ -653,6 +653,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
           include: { items: true },
         });
         await this.issueOrderResources(tx, order);
+        await this.clearCartForOrder(tx, order);
       });
       return this.getPayment(user, created.order.id);
     }
@@ -1595,35 +1596,7 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
             tx,
           );
         await this.notifyClubSale(tx, order, order.totalCents, attempt.currency);
-        const cart = await tx.cart.findUnique({ where: { userId: order.userId } });
-        if (cart) {
-          for (const orderedItem of order.items) {
-            const cartItem = await tx.cartItem.findUnique({
-              where: {
-                cartId_itemType_itemId: {
-                  cartId: cart.id,
-                  itemType: orderedItem.itemType,
-                  itemId: orderedItem.itemId,
-                },
-              },
-            });
-            if (!cartItem) continue;
-            if (cartItem.quantity <= orderedItem.quantity) {
-              await tx.cartItem.delete({ where: { id: cartItem.id } });
-            } else {
-              await tx.cartItem.update({
-                where: { id: cartItem.id },
-                data: { quantity: { decrement: orderedItem.quantity } },
-              });
-            }
-          }
-          const remaining = await tx.cartItem.count({ where: { cartId: cart.id } });
-          if (remaining === 0)
-            await tx.cart.update({
-              where: { id: cart.id },
-              data: { clubId: null, combineProducts: false },
-            });
-        }
+        await this.clearCartForOrder(tx, order);
       } else {
         await tx.paymentAttempt.update({
           where: { id: attempt.id },
@@ -1684,6 +1657,44 @@ export class CommerceService implements OnModuleInit, OnModuleDestroy {
       combineProducts: false,
       items: [{ ...item, itemId: targetItemId, eventId: targetEventId }],
     });
+  }
+
+  // Removes (or decrements) the cart items an order was created from. Needed
+  // wherever an order stops being a mere reservation and becomes a committed
+  // purchase: on gateway/wallet payment approval, and for PAGO_PRESENCIAL,
+  // right at checkout (it never goes through a separate approval event).
+  private async clearCartForOrder(
+    tx: Prisma.TransactionClient,
+    order: { userId: string; items: OrderItem[] },
+  ) {
+    const cart = await tx.cart.findUnique({ where: { userId: order.userId } });
+    if (!cart) return;
+    for (const orderedItem of order.items) {
+      const cartItem = await tx.cartItem.findUnique({
+        where: {
+          cartId_itemType_itemId: {
+            cartId: cart.id,
+            itemType: orderedItem.itemType,
+            itemId: orderedItem.itemId,
+          },
+        },
+      });
+      if (!cartItem) continue;
+      if (cartItem.quantity <= orderedItem.quantity) {
+        await tx.cartItem.delete({ where: { id: cartItem.id } });
+      } else {
+        await tx.cartItem.update({
+          where: { id: cartItem.id },
+          data: { quantity: { decrement: orderedItem.quantity } },
+        });
+      }
+    }
+    const remaining = await tx.cartItem.count({ where: { cartId: cart.id } });
+    if (remaining === 0)
+      await tx.cart.update({
+        where: { id: cart.id },
+        data: { clubId: null, combineProducts: false },
+      });
   }
 
   private async issueOrderResources(

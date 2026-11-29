@@ -185,6 +185,21 @@ describe('Venue payment (pago presencial)', () => {
     expect(ticket.status).toBe('AVAILABLE');
   });
 
+  it(
+    'clears the reserved item from the cart at checkout, instead of leaving it there ' +
+      'as if it were never bought (regression: unlike every other payment method, ' +
+      'PAGO_PRESENCIAL never went through the cart-clearing step that runs on payment ' +
+      'approval, since it never raises a separate approval event)',
+    async () => {
+      await reserveAtVenue();
+      const cart = await prisma.cart.findUnique({
+        where: { userId: customerId },
+        include: { items: true },
+      });
+      expect(cart?.items.some((item) => item.itemId === ticketTypeId)).toBe(false);
+    },
+  );
+
   it("flags the ticket as payment-pending in the owner's own list until paid", async () => {
     const { checkout, ticket } = await reserveAtVenue();
     const beforePayment = await service.listTickets(customer());
