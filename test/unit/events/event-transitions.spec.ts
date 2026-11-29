@@ -38,12 +38,22 @@ describe('Event transition protection', () => {
     await expect(status === EventStatus.DRAFT ? service.publishEvent(user, 'club', 'event') : service.startSale(user, 'club', 'event')).rejects.toMatchObject({ response: { error: { code: 'EVENT_PAYMENTS_NOT_READY' } } });
     expect(tx.event.update).not.toHaveBeenCalled();
   });
-  it('publishing requires the same seller connection that makes the catalogue visible', async () => {
+  it('publishing requires the same payment-ready condition that makes the catalogue visible', async () => {
     const { service, tx } = fixture(EventStatus.DRAFT);
     // Stop after the guarded write: response hydration is independent of eligibility.
     tx.event.update.mockRejectedValue(new Error('reached-write'));
     await expect(service.publishEvent(user, 'club', 'event')).rejects.toThrow('reached-write');
-    expect(tx.club.findFirst).toHaveBeenCalledWith({ where: expect.objectContaining({ id: 'club', status: 'ACTIVE', sellerConnections: expect.any(Object) }), select: { id: true } });
+    expect(tx.club.findFirst).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: 'club',
+        status: 'ACTIVE',
+        OR: expect.arrayContaining([
+          expect.objectContaining({ sellerConnections: expect.any(Object) }),
+          { acceptsVenuePayment: true },
+        ]),
+      }),
+      select: { id: true },
+    });
     expect(tx.event.update).toHaveBeenCalledWith(expect.objectContaining({ data: { status: 'PUBLISHED' } }));
   });
 

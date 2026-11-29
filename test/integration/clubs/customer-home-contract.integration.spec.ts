@@ -38,11 +38,13 @@ describe('Customer Home discovery contract', () => {
     district: string,
     province: string,
     department: string,
+    acceptsVenuePayment = false,
   ) {
     const club = await prisma.club.create({
       data: {
         name: `Home ${key} ${suffix}`,
         status,
+        acceptsVenuePayment,
         updatedAt: new Date('2099-01-01T00:00:00.000Z'),
         addressJson: {
           direccion: `${key} 123`,
@@ -270,6 +272,30 @@ describe('Customer Home discovery contract', () => {
       events: 1,
       promotions: 1,
     });
+  });
+
+  it('treats venue payment acceptance alone as payment-ready, without any Mercado Pago connection', async () => {
+    const venueOnlyId = await createClub(
+      'venueOnly',
+      ClubStatus.ACTIVE,
+      `Venue-only district ${suffix}`,
+      `Venue-only province ${suffix}`,
+      `Venue-only department ${suffix}`,
+      true,
+    );
+    await addContent(venueOnlyId);
+
+    const home = await service.getCustomerHome(viewer, {
+      district: `Venue-only district ${suffix}`,
+    });
+    expect(home.clubs).toMatchObject([{ id: venueOnlyId, commerceStatus: 'AVAILABLE' }]);
+    expect(home.events.map((event) => event.clubId)).toEqual([venueOnlyId]);
+    expect(home.promotions.map((offer) => offer.clubId)).toEqual([venueOnlyId]);
+
+    const detail = await service.getCustomerClubDetail(viewer, venueOnlyId);
+    expect(detail.clubs[0]).toMatchObject({ commerceStatus: 'AVAILABLE', emptyReason: null });
+    expect(detail.events).toHaveLength(1);
+    expect(detail.promotions).toHaveLength(1);
   });
 
   it('returns machine-readable empty causes without legacy copy', async () => {

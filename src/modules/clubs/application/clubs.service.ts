@@ -1120,17 +1120,19 @@ export class ClubsService {
       throw notFound('CLUB_NOT_FOUND', 'Discoteca no encontrada o no disponible.');
     }
 
-    const paymentReady = Boolean(
-      await this.prisma.marketplaceSellerConnection.findFirst({
-        where: {
-          clubId,
-          provider: MERCADO_PAGO_PROVIDER,
-          status: SellerConnectionStatus.CONNECTED,
-          OR: [{ tokenExpiresAt: null }, { tokenExpiresAt: { gt: now } }],
-        },
-        select: { id: true },
-      }),
-    );
+    const paymentReady =
+      club.acceptsVenuePayment ||
+      Boolean(
+        await this.prisma.marketplaceSellerConnection.findFirst({
+          where: {
+            clubId,
+            provider: MERCADO_PAGO_PROVIDER,
+            status: SellerConnectionStatus.CONNECTED,
+            OR: [{ tokenExpiresAt: null }, { tokenExpiresAt: { gt: now } }],
+          },
+          select: { id: true },
+        }),
+      );
     const paidContentClubIds = paymentReady ? [clubId] : [];
 
     const [events, promotions, products, tickets] = await Promise.all([
